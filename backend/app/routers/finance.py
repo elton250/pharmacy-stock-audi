@@ -59,7 +59,18 @@ def summary(start:datetime|None=None,end:datetime|None=None,db:DbSession=Depends
         return Decimal(str(db.execute(q).scalar_one()))
     receipts=total(StockReceipt,StockReceipt.quantity)
     sales=total(MedicineSale,MedicineSale.quantity)
-    revenue=total(MedicineSale,MedicineSale.quantity*MedicineSale.unit_price)
+    from app.config import get_settings
+    local_sale_day = func.date(func.timezone(get_settings().local_timezone, MedicineSale.occurred_at))
+    has_summary = select(DailySalesSummary.id).where(
+        DailySalesSummary.business_date == local_sale_day
+    ).exists()
+    legacy_revenue_query = select(func.coalesce(func.sum(MedicineSale.quantity * MedicineSale.unit_price), 0)).where(~has_summary)
+    if start: legacy_revenue_query = legacy_revenue_query.where(MedicineSale.occurred_at >= start)
+    if end: legacy_revenue_query = legacy_revenue_query.where(MedicineSale.occurred_at < end)
+    summary_revenue_query = select(func.coalesce(func.sum(DailySalesSummary.cash_sales + DailySalesSummary.lipa_namba_sales), 0))
+    if start: summary_revenue_query = summary_revenue_query.where(DailySalesSummary.business_date >= start.astimezone(__import__('zoneinfo').ZoneInfo(get_settings().local_timezone)).date())
+    if end: summary_revenue_query = summary_revenue_query.where(DailySalesSummary.business_date < end.astimezone(__import__('zoneinfo').ZoneInfo(get_settings().local_timezone)).date())
+    revenue = Decimal(str(db.execute(legacy_revenue_query).scalar_one())) + Decimal(str(db.execute(summary_revenue_query).scalar_one()))
     purchases=total(StockReceipt,StockReceipt.quantity*StockReceipt.unit_cost)
     expenses=total(OperatingExpense,OperatingExpense.amount)
     typesq=select(func.count(func.distinct(StockReceipt.medicine_id)))
