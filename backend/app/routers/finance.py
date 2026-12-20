@@ -1,5 +1,5 @@
 """Stock receipts, medicine sales and operating expenses."""
-from datetime import datetime, timezone, time
+from datetime import datetime, timezone
 from decimal import Decimal
 from fastapi import APIRouter, Depends, Request, Query
 from sqlalchemy import select, func
@@ -108,7 +108,7 @@ def create_cash_reconciliation(
     user: User = Depends(require_permission("inventory:transact")),
 ):
     row = DailyCashReconciliation(
-        business_date=datetime.combine(p.business_date, time.min),
+        business_date=p.business_date,
         opening_cash=p.opening_cash,
         cash_sales=p.cash_sales,
         cash_expenses=p.cash_expenses,
@@ -139,7 +139,7 @@ def _cash_reconciliation_payload(row: DailyCashReconciliation):
     expected = row.opening_cash + row.cash_sales + row.other_cash_in - row.cash_expenses
     return {
         "id": row.id,
-        "business_date": row.business_date.date().isoformat(),
+        "business_date": row.business_date.isoformat(),
         "opening_cash": row.opening_cash,
         "cash_sales": row.cash_sales,
         "cash_expenses": row.cash_expenses,
