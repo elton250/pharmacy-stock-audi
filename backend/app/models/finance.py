@@ -36,6 +36,7 @@ class OperatingExpense(Base, TimestampMixin):
     category: Mapped[str] = mapped_column(String(100), nullable=False)
     description: Mapped[str] = mapped_column(String(500), nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(14,2), nullable=False)
+    payment_method: Mapped[str] = mapped_column(String(20), nullable=False, default="CASH", server_default="CASH")
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     recorded_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"))
 
