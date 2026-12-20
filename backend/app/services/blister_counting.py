@@ -91,10 +91,14 @@ def count_blister_tablets(image_path: str, content_type: str) -> dict:
 
     encoded = base64.b64encode(image_bytes).decode("ascii")
     prompt = (
-        "Analyze this photograph of a medicine blister pack. Count only individual tablets/capsules "
-        "that are visibly present in their pockets. Do not count empty pockets, printed graphics, "
-        "or infer hidden tablets. If glare, overlap, blur, foil, or occlusion prevents a reliable "
-        "count, lower confidence and explain. Identify visible medicine name/strength only if legible. "
+        "Analyze a photograph of a tray containing multiple cut or opened blister pieces belonging "
+        "to ONE already-selected medicine. Count every individual tablet/capsule visibly present across "
+        "ALL blister pieces in the tray as one combined total. Do not count empty pockets, printed graphics, "
+        "or infer hidden/covered tablets. Do not count the same tablet twice. If pieces overlap each other, "
+        "tablets are covered, or glare, blur, foil or occlusion prevents a reliable count, lower confidence "
+        "and explain that the pieces should be spread apart and photographed again. The operator has already "
+        "selected and locked the medicine in the counting session; do not guess medicine identity from appearance. "
+        "Identify visible medicine name/strength only if legible. "
         "Return ONLY JSON with keys: visible_tablet_count (integer or null), confidence (number 0..1), "
         "medicine_text (string or null), uncertain (boolean), notes (short string). "
         "A count is a visual estimate, not a stock transaction."
