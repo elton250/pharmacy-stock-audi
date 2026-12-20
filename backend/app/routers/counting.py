@@ -83,7 +83,9 @@ def _session_out(db: DbSession, row: CountingSession) -> CountingSessionOut:
     if row.cancelled_by:
         canceller = db.get(User, row.cancelled_by)
         out.cancelled_by_username = canceller.username if canceller else None
-    out.total_counted_base_units = sum((e.total_base_units for e in row.events), Decimal("0"))
+    out.total_new_base_units = sum((e.total_base_units for e in row.events if e.count_mode == "NEW"), Decimal("0"))
+    out.total_current_base_units = sum((e.total_base_units for e in row.events if e.count_mode == "CURRENT"), Decimal("0"))
+    out.total_counted_base_units = out.total_new_base_units + out.total_current_base_units
     event_outs: list[CountEventOut] = []
     for event in row.events:
         ev = CountEventOut.model_validate(event)
@@ -318,6 +320,37 @@ def submit_count(
     if existing is not None:
         if existing.session_id != row.id:
             raise ApiError(409, "Idempotency key was already used for another session", "idempotency_conflict")
+        # A key may only replay the exact same payload. Reusing it for a
+        # different draft must never silently return an unrelated old count.
+        line_sort_key = lambda item: (
+            item[0] is not None,
+            item[0] or 0,
+            item[1],
+            item[2] is not None,
+            item[2] or Decimal("0"),
+            item[3],
+        )
+        requested_lines = sorted(
+            [
+                (line.package_config_id, line.quantity, line.partial_units, line.source)
+                for line in payload.lines
+            ],
+            key=line_sort_key,
+        )
+        stored_lines = sorted(
+            [
+                (line.package_config_id, line.quantity, line.partial_units, line.source)
+                for line in existing.lines
+            ],
+            key=line_sort_key,
+        )
+        if requested_lines != stored_lines or existing.count_mode != payload.count_mode:
+            raise ApiError(
+                409,
+                "This idempotency key was already used with different count lines. "
+                "Refresh the session and submit the changed count again.",
+                "idempotency_conflict",
+            )
         ev = CountEventOut.model_validate(existing)
         ev.operator_username = user.username
         ev.lines = [CountEventLineOut.model_validate(l) for l in existing.lines]
@@ -363,6 +396,7 @@ def submit_count(
                 partial_units=line.partial_units,
                 base_units=base,
                 is_partial_package=is_partial,
+                source=line.source,
             )
         )
 
@@ -371,6 +405,7 @@ def submit_count(
         medicine_id=medicine_id,
         operator_id=user.id,
         total_base_units=total.quantize(Decimal("0.001")),
+        count_mode=payload.count_mode,
         idempotency_key=payload.idempotency_key,
         notes=payload.notes,
     )
@@ -391,12 +426,14 @@ def submit_count(
             "session_id": row.id,
             "medicine_id": medicine_id,
             "total_base_units": str(event.total_base_units),
+            "count_mode": event.count_mode,
             "lines": [
                 {
                     "package_config_id": l.package_config_id,
                     "quantity": str(l.quantity),
                     "partial_units": str(l.partial_units) if l.partial_units is not None else None,
                     "base_units": str(l.base_units),
+                    "source": l.source,
                 }
                 for l in line_rows
             ],

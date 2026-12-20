@@ -290,14 +290,26 @@ function AuditDetail({
         )}
       </div>
 
+      <h2 className="mt">Audit-period sales summary</h2>
+      <p className="muted">Sales from after the previous completed audit through this audit date. Present Cash is before expenses.</p>
+      <div className="grid grid-3">
+        <div className="card"><div className="muted">Cash sales</div><strong>{fmt(audit.cash_sales)}</strong></div>
+        <div className="card"><div className="muted">Lipa Namba sales</div><strong>{fmt(audit.lipa_namba_sales)}</strong></div>
+        <div className="card"><div className="muted">Present Cash (total sales)</div><strong>{fmt(audit.present_cash)}</strong></div>
+      </div>
+      <p className="muted">Expenses in this period: {fmt(audit.period_expenses)}. Expenses are not deducted from Present Cash.</p>
       <h2 className="mt">Variance report</h2>
       <div className="table-wrap">
         <table>
           <thead>
             <tr>
               <th>Medicine</th>
+              <th>Old</th>
+              <th>New</th>
+              <th>Total</th>
+              <th>Current</th>
+              <th>Sold</th>
               <th>Expected</th>
-              <th>Physical</th>
               <th>Variance</th>
               <th>Class</th>
               <th>Counter</th>
@@ -311,8 +323,12 @@ function AuditDetail({
                   <strong>{item.medicine_name ?? item.medicine_id}</strong>
                   {item.medicine_generic && <div className="muted">{item.medicine_generic}</div>}
                 </td>
-                <td>{fmt(item.expected_stock)}</td>
+                <td>{fmt(item.old_items)}</td>
+                <td>{fmt(item.new_items)}</td>
+                <td>{fmt(item.total_items)}</td>
                 <td>{fmt(item.physical_stock)}</td>
+                <td>{fmt(item.sold_items)}</td>
+                <td>{fmt(item.expected_stock)}</td>
                 <td>
                   {item.variance === null || item.variance === undefined ? (
                     '—'

@@ -18,6 +18,7 @@ backups/
 
 # --- Runtime state (logs, capture images, postgres socket/log) ---
 runtime/
+!runtime/.gitkeep
 
 # --- Python ---
 __pycache__/

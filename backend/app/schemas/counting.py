@@ -1,7 +1,7 @@
 """Counting session and count event schemas."""
 from datetime import datetime
 from decimal import Decimal
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -22,9 +22,11 @@ class CountEventLineIn(BaseModel):
     package_config_id: Optional[int] = None  # None => base units
     quantity: Decimal = Field(default=Decimal("0"), ge=0)
     partial_units: Optional[Decimal] = Field(default=None, ge=0)  # cut/partial package
+    source: Literal["CAMERA", "BARCODE", "MANUAL"] = "MANUAL"
 
 
 class CountSubmitRequest(BaseModel):
+    count_mode: Literal["NEW", "CURRENT"] = "CURRENT"
     medicine_id: Optional[int] = None  # must match active medicine when provided
     idempotency_key: str = Field(min_length=8, max_length=100)
     lines: list[CountEventLineIn] = Field(min_length=1)
@@ -39,6 +41,7 @@ class CountEventLineOut(BaseModel):
     partial_units: Optional[Decimal] = None
     base_units: Decimal
     is_partial_package: bool
+    source: str = "MANUAL"
 
     model_config = {"from_attributes": True}
 
@@ -50,6 +53,7 @@ class CountEventOut(BaseModel):
     operator_id: int
     operator_username: Optional[str] = None
     total_base_units: Decimal
+    count_mode: Literal["NEW", "CURRENT"] = "CURRENT"
     idempotency_key: str
     notes: Optional[str] = None
     created_at: datetime
@@ -82,6 +86,8 @@ class CountingSessionOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     total_counted_base_units: Optional[Decimal] = None
+    total_new_base_units: Decimal = Decimal("0")
+    total_current_base_units: Decimal = Decimal("0")
     archived_at: Optional[datetime] = None
     archived_by: Optional[int] = None
     archived_by_username: Optional[str] = None

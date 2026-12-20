@@ -93,6 +93,7 @@ class CountEvent(Base):
     medicine_id: Mapped[int] = mapped_column(Integer, ForeignKey("medicines.id"), nullable=False)
     operator_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), nullable=False)
     total_base_units: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False)
+    count_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="CURRENT")
     idempotency_key: Mapped[str] = mapped_column(String(100), nullable=False)
     notes: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -121,6 +122,7 @@ class CountEventLine(Base):
     partial_units: Mapped[Optional[Decimal]] = mapped_column(Numeric(14, 3), nullable=True)
     base_units: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False)
     is_partial_package: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    source: Mapped[str] = mapped_column(String(20), nullable=False, default="MANUAL")
 
     event: Mapped[CountEvent] = relationship("CountEvent", back_populates="lines")
     package = relationship("PackageConfiguration", lazy="selectin")

@@ -78,7 +78,7 @@ describe('CameraCapture', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /start camera/i }))
 
-    expect(getUserMedia).toHaveBeenCalledWith({ video: { facingMode: 'environment' } })
+    expect(getUserMedia).toHaveBeenCalledWith({ video: { facingMode: { ideal: 'environment' } } })
     expect(await screen.findByRole('button', { name: /capture frame/i })).toBeInTheDocument()
   })
 

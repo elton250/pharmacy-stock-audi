@@ -1,11 +1,12 @@
 """Physical stock audits and variance computation."""
 from datetime import date as date_type
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 from decimal import Decimal
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session as DbSession
 
 from app.audit import log_action
@@ -16,6 +17,7 @@ from app.models.audits import StockAudit, StockAuditItem, StockAuditStatus, Vari
 from app.models.counting import CountingSession, SessionStatus
 from app.models.inventory import SIGN, InventoryTransaction, TransactionType
 from app.models.medicines import Medicine
+from app.models.finance import MedicineSale, OperatingExpense, DailySalesSummary
 from app.models.users import User
 from app.schemas.audits import AuditItemAdd, StockAuditCreate, StockAuditItemOut, StockAuditOut
 from app.schemas.common import Page
@@ -47,6 +49,57 @@ def _item_out(db: DbSession, item: StockAuditItem) -> StockAuditItemOut:
 
 def _audit_out(db: DbSession, row: StockAudit) -> StockAuditOut:
     out = StockAuditOut.model_validate(row)
+    # Sum recorded sales from after the previous completed audit through this audit date.
+    from app.config import get_settings
+    local_tz = ZoneInfo(get_settings().local_timezone)
+    # The audit period includes the whole audit date, even when the audit is
+    # completed before the business day ends. Do not truncate same-day sales
+    # or expenses at the exact completion timestamp.
+    period_end = datetime.combine(
+        row.audit_date + timedelta(days=1), time.min, tzinfo=local_tz
+    )
+    previous_completed = db.execute(
+        select(StockAudit.completed_at)
+        .where(
+            StockAudit.id != row.id,
+            StockAudit.status == StockAuditStatus.COMPLETED.value,
+            StockAudit.completed_at.is_not(None),
+            StockAudit.completed_at < period_end,
+        )
+        .order_by(StockAudit.completed_at.desc(), StockAudit.id.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    sale_total = MedicineSale.quantity * MedicineSale.unit_price
+    local_sale_day = func.date(func.timezone(get_settings().local_timezone, MedicineSale.occurred_at))
+    # If a day has a daily summary, prefer that record and ignore itemized rows
+    # for that same date so reports never double-count sales.
+    has_daily_summary = select(DailySalesSummary.id).where(
+        DailySalesSummary.business_date == local_sale_day
+    ).exists()
+    sales_query = select(
+        func.coalesce(func.sum(sale_total), 0),
+        func.coalesce(func.sum(case((MedicineSale.payment_method == "CASH", sale_total), else_=0)), 0),
+        func.coalesce(func.sum(case((MedicineSale.payment_method == "LIPA_NAMBA", sale_total), else_=0)), 0),
+    ).where(MedicineSale.occurred_at < period_end, ~has_daily_summary)
+    summary_query = select(
+        func.coalesce(func.sum(DailySalesSummary.cash_sales), 0),
+        func.coalesce(func.sum(DailySalesSummary.lipa_namba_sales), 0),
+    ).where(DailySalesSummary.business_date < row.audit_date + timedelta(days=1))
+    expense_query = select(func.coalesce(func.sum(OperatingExpense.amount), 0)).where(
+        OperatingExpense.occurred_at < period_end
+    )
+    if previous_completed is not None:
+        sales_query = sales_query.where(MedicineSale.occurred_at > previous_completed)
+        summary_query = summary_query.where(
+            DailySalesSummary.business_date > previous_completed.astimezone(local_tz).date()
+        )
+        expense_query = expense_query.where(OperatingExpense.occurred_at > previous_completed)
+    sales_row = db.execute(sales_query).one()
+    summary_row = db.execute(summary_query).one()
+    out.cash_sales = Decimal(str(sales_row[1])) + Decimal(str(summary_row[0]))
+    out.lipa_namba_sales = Decimal(str(sales_row[2])) + Decimal(str(summary_row[1]))
+    out.present_cash = out.cash_sales + out.lipa_namba_sales
+    out.period_expenses = Decimal(str(db.execute(expense_query).scalar_one()))
     if row.initiated_by:
         u = db.get(User, row.initiated_by)
         out.initiator_username = u.username if u else None
@@ -56,16 +109,57 @@ def _audit_out(db: DbSession, row: StockAudit) -> StockAuditOut:
 
 def _refresh_item(db: DbSession, item: StockAuditItem) -> None:
     item.expected_stock = expected_stock(db, item.medicine_id)
+    current_audit = db.get(StockAudit, item.stock_audit_id)
+    # Use the last approved physical count as the next audit's opening baseline.
+    previous = db.execute(
+        select(StockAuditItem, StockAudit)
+        .join(StockAudit, StockAudit.id == StockAuditItem.stock_audit_id)
+        .where(
+            StockAuditItem.medicine_id == item.medicine_id,
+            StockAudit.id != item.stock_audit_id,
+            StockAudit.status == StockAuditStatus.COMPLETED.value,
+            StockAudit.completed_at.is_not(None),
+            StockAudit.completed_at <= current_audit.created_at,
+        )
+        .order_by(StockAudit.completed_at.desc(), StockAudit.id.desc())
+        .limit(1)
+    ).first()
+    if previous:
+        previous_item, previous_audit = previous
+        item.old_items = (
+            previous_item.physical_stock
+            if previous_item.physical_stock is not None
+            else previous_item.expected_stock
+        )
+        period_start = previous_audit.completed_at
+    else:
+        item.old_items = Decimal(str(db.execute(
+            select(func.coalesce(func.sum(InventoryTransaction.quantity), 0)).where(
+                InventoryTransaction.medicine_id == item.medicine_id,
+                InventoryTransaction.transaction_type == TransactionType.OPENING.value,
+            )
+        ).scalar_one()))
+        period_start = None
+    received_query = select(func.coalesce(func.sum(InventoryTransaction.quantity), 0)).where(
+        InventoryTransaction.medicine_id == item.medicine_id,
+        InventoryTransaction.transaction_type == TransactionType.RECEIVED.value,
+    )
+    if period_start is not None:
+        received_query = received_query.where(InventoryTransaction.occurred_at > period_start)
+    item.new_items = Decimal(str(db.execute(received_query).scalar_one()))
+    item.total_items = item.old_items + item.new_items
     physical = physical_stock_from_completed_counts(db, item.medicine_id, stock_audit_id=item.stock_audit_id)
     if physical is None:
         # No completed, non-archived counting session for this medicine (yet):
         # the item stays UNCOUNTED instead of being reported as a false shortage.
         item.physical_stock = None
+        item.sold_items = None
         item.variance = None
         item.classification = VarianceClassification.UNCOUNTED.value
         db.add(item)
         return
     item.physical_stock = physical
+    item.sold_items = item.total_items - physical
     item.variance = physical - item.expected_stock
     item.classification = classify_variance(physical, item.expected_stock).value
     # Keep the counter identity in step with the count that produced the

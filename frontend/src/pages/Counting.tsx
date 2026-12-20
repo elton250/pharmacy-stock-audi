@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { api, ApiError, type Page } from '../lib/api'
 import type { CountingSessionOut, MedicineOut, PackageOut } from '../lib/types'
 import { Alert, ConfirmDialog, Field, Spinner, StatusBadge, fmt, fmtDate, useToast } from '../components/ui'
+import CameraCapture from '../components/CameraCapture'
 import { useAuth } from '../context/AuthContext'
 
 interface LineDraft {
@@ -12,6 +13,7 @@ interface LineDraft {
   quantity: string
   partial_units: string
   units_per_unit: number // base units per full package (1 for loose)
+  source: 'CAMERA' | 'BARCODE' | 'MANUAL'
 }
 
 let lineSeq = 1
@@ -62,6 +64,7 @@ export default function Counting() {
 
   // Count entry
   const [lines, setLines] = useState<LineDraft[]>([])
+  const [countMode, setCountMode] = useState<"NEW" | "CURRENT">("CURRENT")
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState<null | {
     title: string
@@ -79,8 +82,15 @@ export default function Counting() {
   // Unsaved draft lines are kept per session id so switching panels (or a page
   // reload) never silently discards a half-entered count.
   const draftsRef = useRef<Record<number, LineDraft[]>>({})
+  const draftModesRef = useRef<Record<number, "NEW" | "CURRENT">>({})
   const linesRef = useRef<LineDraft[]>([])
   const activeIdRef = useRef<number | null>(null)
+  // Reuse the same idempotency key for retries of an identical unsaved payload.
+  // A changed draft gets a different key; a successful save clears the retry key.
+  const countRetryRef = useRef<{ fingerprint: string; key: string } | null>(null)
+  // Synchronous locks prevent two clicks/events before React re-renders.
+  const scanInFlightRef = useRef(false)
+  const submitInFlightRef = useRef(false)
   useEffect(() => {
     linesRef.current = lines
   }, [lines])
@@ -130,18 +140,23 @@ export default function Counting() {
     // Stash the draft of the session we are leaving, restore the one we enter.
     if (activeIdRef.current !== null && activeIdRef.current !== id) {
       draftsRef.current[activeIdRef.current] = linesRef.current
+      draftModesRef.current[activeIdRef.current] = countMode
     }
     activeIdRef.current = id
     setActive(s)
+    setCountMode(draftModesRef.current[id] ?? (s.events.length ? s.events[s.events.length - 1].count_mode : "CURRENT"))
     setLines(draftsRef.current[id] ?? [])
-  }, [])
+  }, [countMode])
 
   const closeSessionPanel = useCallback(() => {
-    if (activeIdRef.current !== null) draftsRef.current[activeIdRef.current] = linesRef.current
+    if (activeIdRef.current !== null) {
+      draftsRef.current[activeIdRef.current] = linesRef.current
+      draftModesRef.current[activeIdRef.current] = countMode
+    }
     activeIdRef.current = null
     setActive(null)
     setLines([])
-  }, [])
+  }, [countMode])
 
   // Deep-link: /counting?medicine_id=3 → open the new-session flow with that medicine
   useEffect(() => {
@@ -208,7 +223,7 @@ export default function Counting() {
     if (!active?.active_medicine) return
     setLines((prev) => [
       ...prev,
-      { key: lineSeq++, package_config_id: null, package_label: 'Loose base units', quantity: '1', partial_units: '', units_per_unit: 1 },
+      { key: lineSeq++, package_config_id: null, package_label: 'Loose base units', quantity: '1', partial_units: '', units_per_unit: 1, source: 'MANUAL' },
     ])
   }
 
@@ -246,25 +261,71 @@ export default function Counting() {
 
   const total = useMemo(() => lines.reduce((acc, l) => acc + lineBase(l), 0), [lines, packages])
 
-  const submitCount = async () => {
-    if (!active) return
+  const scanActivePackage = async (code: string) => {
+    const barcode = code.trim()
+    if (!barcode) {
+      setError('No barcode was received. Scan the package again.')
+      return
+    }
+    if (!active?.active_medicine || busy || scanInFlightRef.current) return
+    scanInFlightRef.current = true
     setBusy(true)
     setError(null)
     try {
-      const payload = {
-        idempotency_key: crypto.randomUUID(),
-        lines: lines.map((l) => ({
-          package_config_id: l.package_config_id,
-          quantity: Number(l.quantity || 0),
-          partial_units:
-            l.package_config_id !== null && l.partial_units !== '' ? Number(l.partial_units) : null,
-        })),
+      const res = await api.get<{ found: boolean; medicine?: MedicineOut | null; message?: string }>(
+        `/api/medicines/scan?barcode=${encodeURIComponent(barcode)}`,
+      )
+      if (!res.found || !res.medicine) throw new Error(res.message ?? 'Unknown barcode')
+      if (res.medicine.id !== active.active_medicine.id) {
+        throw new Error('This barcode belongs to a different medicine. This audit session is locked to ' + active.active_medicine.name)
       }
-      if (payload.lines.length === 0) {
-        payload.lines = [{ package_config_id: null, quantity: 0, partial_units: null }]
+      const configured = active.active_medicine.packages
+      if (configured.length !== 1) {
+        throw new Error('Medicine identified, but its box size is not uniquely configured. Select the package manually before counting.')
+      }
+      const pkg = configured[0]
+      setLines(prev => {
+        const existing = prev.find(l => l.package_config_id === pkg.id && l.partial_units === '' && l.source === 'BARCODE')
+        if (existing) return prev.map(l => l.key === existing.key ? { ...l, quantity: String(Number(l.quantity || 0) + 1) } : l)
+        return [...prev, { key: lineSeq++, package_config_id: pkg.id, package_label: pkg.name, quantity: '1', partial_units: '', units_per_unit: Number(pkg.units_in_base ?? pkg.units_per_parent), source: 'BARCODE' }]
+      })
+      show('One ' + pkg.name + ' added to this audit count')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Barcode scan failed')
+    } finally {
+      scanInFlightRef.current = false
+      setBusy(false)
+    }
+  }
+
+  const submitCount = async () => {
+    if (!active || busy || submitInFlightRef.current) return
+    submitInFlightRef.current = true
+    setBusy(true)
+    setError(null)
+    try {
+      const countLines = lines.map((l) => ({
+        package_config_id: l.package_config_id,
+        quantity: Number(l.quantity || 0),
+        partial_units:
+          l.package_config_id !== null && l.partial_units !== '' ? Number(l.partial_units) : null,
+        source: l.source,
+      }))
+      const fingerprint = JSON.stringify({ session_id: active.id, count_mode: countMode, lines: countLines })
+      if (countLines.length === 0) {
+        countLines.push({ package_config_id: null, quantity: 0, partial_units: null, source: 'MANUAL' })
+      }
+      if (!countRetryRef.current || countRetryRef.current.fingerprint !== fingerprint) {
+        countRetryRef.current = { fingerprint, key: crypto.randomUUID() }
+      }
+      const payload = {
+        idempotency_key: countRetryRef.current.key,
+        count_mode: countMode,
+        lines: countLines,
       }
       await api.post(`/api/counting/sessions/${active.id}/counts`, payload)
       show('Count saved')
+      countRetryRef.current = null
       setLines([])
       draftsRef.current[active.id] = []
       await openSession(active.id)
@@ -272,6 +333,7 @@ export default function Counting() {
     } catch (err) {
       setError(describeError(err, 'Failed to save count'))
     } finally {
+      submitInFlightRef.current = false
       setBusy(false)
     }
   }
@@ -522,12 +584,16 @@ export default function Counting() {
       <div className="grid" style={{ gridTemplateColumns: active ? '1fr 360px' : '1fr' }}>
         <div>
           {active ? (
-            <ActiveSession
+            <>
+              <ActiveSession
               session={active}
+              countMode={countMode}
+              onCountModeChange={setCountMode}
               lines={lines}
               total={total}
               busy={busy}
               onAddLine={addLine}
+              onScanPackage={(code) => scanActivePackage(code)}
               onRemoveLine={(key) => setLines((p) => p.filter((l) => l.key !== key))}
               onSetLinePackage={setLinePackage}
               onSetLineValue={(key, field, value) =>
@@ -557,6 +623,29 @@ export default function Counting() {
                 })
               }
             />
+            {active.status === 'IN_PROGRESS' && active.active_medicine && canOperate(active) && can('count:perform') && (
+              <div className="mt">
+                <h2>Count cut blister pieces</h2>
+                <p className="muted">Weka vipande vyote vilivyokatwa vya dawa hii hii kwenye tray moja. Usichanganye dawa tofauti. Sambaza vipande ili vidonge visionekane vimefunikiana; AI itahesabu vinavyoonekana tu. Kagua na uthibitishe kabla ya kuongeza hesabu.</p>
+                <CameraCapture
+                  activeMedicine={{ id: active.active_medicine.id, name: active.active_medicine.name }}
+                  onBarcodeScanned={(barcode) => void scanActivePackage(barcode)}
+                  onBlisterCountAccepted={(count) => {
+                    setLines((prev) => [...prev, {
+                      key: lineSeq++,
+                      package_config_id: null,
+                      package_label: 'AI-counted blister tablets',
+                      quantity: String(count),
+                      partial_units: '',
+                      units_per_unit: 1,
+                      source: 'CAMERA',
+                    }])
+                    show(count + ' tablets added to the ' + (countMode === 'NEW' ? 'New Items' : 'Current Items') + ' draft. Press Save count to record.')
+                  }}
+                />
+              </div>
+            )}
+            </>
           ) : (
             <div className="card">
               <p className="muted">
@@ -671,10 +760,13 @@ export default function Counting() {
 
 function ActiveSession({
   session,
+  countMode,
+  onCountModeChange,
   lines,
   total,
   busy,
   onAddLine,
+  onScanPackage,
   onRemoveLine,
   onSetLinePackage,
   onSetLineValue,
@@ -690,10 +782,13 @@ function ActiveSession({
   onArchive,
 }: {
   session: CountingSessionOut
+  countMode: "NEW" | "CURRENT"
+  onCountModeChange: (mode: "NEW" | "CURRENT") => void
   lines: LineDraft[]
   total: number
   busy: boolean
   onAddLine: () => void
+  onScanPackage: (code: string) => Promise<void>
   onRemoveLine: (key: number) => void
   onSetLinePackage: (key: number, pkgId: number | null) => void
   onSetLineValue: (key: number, field: 'quantity' | 'partial_units', value: string) => void
@@ -711,6 +806,18 @@ function ActiveSession({
   const medicine = session.active_medicine
   const packages = medicine?.packages ?? []
   const status = session.status
+  const [packageBarcode, setPackageBarcode] = useState('')
+  const packageBarcodeInputRef = useRef<HTMLInputElement>(null)
+  const restoreScannerFocusRef = useRef(false)
+
+  // USB scanners act like keyboards. Restore focus after each asynchronous
+  // lookup so operators can scan consecutive packages without clicking again.
+  useEffect(() => {
+    if (!busy && restoreScannerFocusRef.current && status === 'IN_PROGRESS' && canOperate) {
+      packageBarcodeInputRef.current?.focus()
+      restoreScannerFocusRef.current = false
+    }
+  }, [busy, status, canOperate])
 
   return (
     <div className="card">
@@ -732,14 +839,38 @@ function ActiveSession({
           </div>
         </div>
         <div className="right">
-          <div className="stat-value">{fmt(session.total_counted_base_units)}</div>
-          <div className="stat-label">base units counted so far ({session.events.length} count event{session.events.length === 1 ? '' : 's'})</div>
+          <div className="stat-value">{fmt(session.total_current_base_units)} CURRENT</div>
+          <div className="stat-label">{fmt(session.total_new_base_units)} NEW ITEMS · {session.events.length} saved event(s)</div>
         </div>
       </div>
 
       {(status === 'IN_PROGRESS' && canOperate) && (
         <>
           <h2>Add count</h2>
+          <div className="mb">
+            <div className="muted mb">Choose where every Manual, Barcode and Camera entry in this save will go:</div>
+            <div className="btn-row">
+              <button type="button" className={countMode === "CURRENT" ? "btn" : "btn btn-ghost"} onClick={() => onCountModeChange("CURRENT")} disabled={busy}>Current Items</button>
+              <button type="button" className={countMode === "NEW" ? "btn" : "btn btn-ghost"} onClick={() => onCountModeChange("NEW")} disabled={busy}>New Items</button>
+            </div>
+            <Alert kind={countMode === "NEW" ? "warning" : "info"}>
+              {countMode === "NEW"
+                ? "NEW ITEMS MODE: Manual, Barcode and Camera quantities are saved as received stock. They will increase New Items and will not be counted as Current Items."
+                : "CURRENT ITEMS MODE: Manual, Barcode and Camera quantities are saved as the physical stock currently on the shelf."}
+            </Alert>
+          </div>
+          <Field label="USB barcode scanner — scan full-box here" hint="Connect the USB scanner, click this field once, then scan. Most USB scanners type the barcode and send Enter automatically; each successful scan adds one package.">
+            <input ref={packageBarcodeInputRef} autoFocus aria-label="USB barcode scanner input" value={packageBarcode} onChange={e => setPackageBarcode(e.target.value)} onKeyDown={e => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                const code = packageBarcode
+                if (!code.trim() || busy) return
+                restoreScannerFocusRef.current = true
+                setPackageBarcode('')
+                void onScanPackage(code)
+              }
+            }} placeholder="Ready for USB scanner…" disabled={busy} />
+          </Field>
           <p className="muted">
             Enter full packages, cut (partial) packages and loose base units. Totals convert using this medicine's
             own package configuration.
@@ -783,6 +914,7 @@ function ActiveSession({
               <Field label="Base units">
                 <input readOnly value={fmt(lineBaseLocal(l, packages))} />
               </Field>
+              <Field label="Source"><span className="mono">{l.source}</span></Field>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => onRemoveLine(l.key)}>
                 ✕
               </button>
@@ -860,16 +992,18 @@ function ActiveSession({
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>When</th><th>Operator</th><th>Lines</th><th>Total (base)</th></tr>
+                <tr><th>When</th><th>Mode</th><th>Operator</th><th>Lines / source</th><th>Total (base)</th></tr>
               </thead>
               <tbody>
                 {session.events.map((e) => (
                   <tr key={e.id}>
                     <td>{fmtDate(e.created_at)}</td>
+                    <td><strong>{e.count_mode === "NEW" ? "NEW ITEMS" : "CURRENT ITEMS"}</strong></td>
                     <td>{e.operator_username ?? e.operator_id}</td>
                     <td>
                       {e.lines.map((l, i) => (
                         <div key={i} className="mono" style={{ fontSize: 12 }}>
+                          <strong>{l.source}</strong>{' · '}
                           {l.is_partial_package
                             ? `cut ${l.package_name ?? 'base'} (${fmt(l.partial_units)}) = ${fmt(l.base_units)}`
                             : `${fmt(l.quantity, 0)} × ${l.package_name ?? medicine?.base_unit ?? 'unit'} = ${fmt(l.base_units)}`}
@@ -954,8 +1088,7 @@ function ActiveSessionCard({
 
       <div className="flex mt" style={{ justifyContent: 'space-between' }}>
         <div className="muted">
-          Counted so far: <strong>{fmt(session.total_counted_base_units)}</strong> base units in{' '}
-          {session.events.length} count event{session.events.length === 1 ? '' : 's'}
+          Current Items: <strong>{fmt(session.total_current_base_units)}</strong> · New Items: <strong>{fmt(session.total_new_base_units)}</strong> base units
         </div>
         <div className="btn-row">
           {canResume && (

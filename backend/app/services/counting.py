@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session as DbSession
 from app.database import utcnow
 from app.errors import ApiError
 from app.models.audits import StockAudit, StockAuditItem, StockAuditStatus, VarianceClassification
+from app.models.inventory import InventoryTransaction, TransactionType
 from app.models.counting import (
     CountEvent,
     CountingSession,
@@ -92,6 +93,7 @@ def latest_completed_session(
         CountingSession.active_medicine_id == medicine_id,
         CountingSession.status == SessionStatus.COMPLETED.value,
         CountingSession.archived_at.is_(None),
+        CountingSession.events.any(CountEvent.count_mode == "CURRENT"),
     )
     if stock_audit_id is not None:
         session_query = session_query.where(CountingSession.stock_audit_id == stock_audit_id)
@@ -128,7 +130,8 @@ def physical_stock_from_completed_counts(
         return None
     total = db.execute(
         select(func.coalesce(func.sum(CountEvent.total_base_units), 0)).where(
-            CountEvent.session_id == session_row.id
+            CountEvent.session_id == session_row.id,
+            CountEvent.count_mode == "CURRENT",
         )
     ).scalar_one()
     return Decimal(total)
@@ -244,6 +247,22 @@ def complete_review(
         assert_transition(session_row.status, SessionStatus.COMPLETED.value)
         session_row.status = SessionStatus.COMPLETED.value
         session_row.completed_at = utcnow()
+        # Only approved NEW-mode count events become stock receipts. Rejected or
+        # cancelled sessions therefore never inflate inventory or Sage New Items.
+        for event in session_row.events:
+            if event.count_mode == "NEW":
+                db.add(InventoryTransaction(
+                    medicine_id=event.medicine_id,
+                    transaction_type=TransactionType.RECEIVED.value,
+                    quantity=event.total_base_units,
+                    occurred_at=event.created_at,
+                    recorded_by=event.operator_id,
+                    reference_number=f"NEW-COUNT:{session_row.id}:{event.id}",
+                    notes=f"Approved New Items count from static counting session {session_row.code}",
+                    counting_session_id=session_row.id,
+                    stock_audit_id=session_row.stock_audit_id,
+                ))
+        db.flush()
         sync_audit_item_for_medicine(db, session_row)
     else:
         assert_transition(session_row.status, SessionStatus.IN_PROGRESS.value)

@@ -85,6 +85,7 @@ export interface CountEventLineOut {
   partial_units?: string | null
   base_units: string
   is_partial_package: boolean
+  source: 'CAMERA' | 'BARCODE' | 'MANUAL'
 }
 
 export interface CountEventOut {
@@ -94,6 +95,7 @@ export interface CountEventOut {
   operator_id: number
   operator_username?: string | null
   total_base_units: string
+  count_mode: "NEW" | "CURRENT"
   idempotency_key: string
   notes?: string | null
   created_at: string
@@ -124,6 +126,8 @@ export interface CountingSessionOut {
   created_at: string
   updated_at: string
   total_counted_base_units?: string | null
+  total_new_base_units: string
+  total_current_base_units: string
   archived_at?: string | null
   archived_by?: number | null
   archived_by_username?: string | null
@@ -138,6 +142,10 @@ export interface StockAuditItemOut {
   medicine_name?: string | null
   medicine_generic?: string | null
   expected_stock: string
+  old_items: string
+  new_items: string
+  total_items: string
+  sold_items?: string | null
   physical_stock?: string | null
   variance?: string | null
   classification?: string | null
@@ -163,6 +171,10 @@ export interface StockAuditOut {
   completed_at?: string | null
   created_at: string
   items: StockAuditItemOut[]
+  present_cash: string
+  cash_sales: string
+  lipa_namba_sales: string
+  period_expenses: string
 }
 
 export interface VarianceReportRow {
