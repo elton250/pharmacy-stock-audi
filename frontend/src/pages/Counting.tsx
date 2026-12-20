@@ -624,6 +624,7 @@ export default function Counting() {
                 <p className="muted">Weka vipande vyote vilivyokatwa vya dawa hii hii kwenye tray moja. Usichanganye dawa tofauti. Sambaza vipande ili vidonge visionekane vimefunikiana; AI itahesabu vinavyoonekana tu. Kagua na uthibitishe kabla ya kuongeza hesabu.</p>
                 <CameraCapture
                   activeMedicine={{ id: active.active_medicine.id, name: active.active_medicine.name }}
+                  onBarcodeScanned={(barcode) => void scanActivePackage(barcode)}
                   onBlisterCountAccepted={(count) => {
                     setLines((prev) => [...prev, {
                       key: lineSeq++,
