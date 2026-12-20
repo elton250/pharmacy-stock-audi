@@ -23,6 +23,10 @@ class StockAuditItemOut(BaseModel):
     medicine_name: Optional[str] = None
     medicine_generic: Optional[str] = None
     expected_stock: Decimal
+    old_items: Decimal = Decimal("0")
+    new_items: Decimal = Decimal("0")
+    total_items: Decimal = Decimal("0")
+    sold_items: Optional[Decimal] = None
     physical_stock: Optional[Decimal] = None
     variance: Optional[Decimal] = None
     classification: Optional[str] = None
