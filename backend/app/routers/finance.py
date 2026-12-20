@@ -43,9 +43,9 @@ def sale(p:SaleCreate,request:Request,db:DbSession=Depends(get_db),user:User=Dep
 
 @router.post("/expenses",status_code=201)
 def expense(p:ExpenseCreate,request:Request,db:DbSession=Depends(get_db),user:User=Depends(require_permission("inventory:transact"))):
-    e=OperatingExpense(category=p.category.strip(),description=p.description.strip(),amount=p.amount,occurred_at=p.occurred_at or utcnow(),recorded_by=user.id)
+    e=OperatingExpense(category=p.category.strip(),description=p.description.strip(),amount=p.amount,payment_method=p.payment_method,occurred_at=p.occurred_at or utcnow(),recorded_by=user.id)
     db.add(e); db.flush(); _record(db,request,user,"expense.recorded","operating_expense",e,{"category":e.category,"amount":str(e.amount)}); db.commit()
-    return {"id":e.id,"category":e.category,"description":e.description,"amount":e.amount,"occurred_at":e.occurred_at}
+    return {"id":e.id,"category":e.category,"description":e.description,"amount":e.amount,"payment_method":e.payment_method,"occurred_at":e.occurred_at}
 
 @router.get("/summary")
 def summary(start:datetime|None=None,end:datetime|None=None,db:DbSession=Depends(get_db),user:User=Depends(require_permission("report:view"))):
@@ -122,18 +122,14 @@ def create_cash_reconciliation(
         ).scalar_one()
     else:
         cash_sales = p.cash_sales
-    row = DailyCashReconciliation(
-        business_date=p.business_date,
-        opening_cash=p.opening_cash,
-        cash_sales=cash_sales,
-        cash_expenses=p.cash_expenses,
-        other_cash_in=p.other_cash_in,
-        actual_cash=p.actual_cash,
-        notes=p.notes.strip() if p.notes else None,
-        recorded_by=user.id,
-    )
-    row.expected_cash = p.opening_cash + cash_sales + p.other_cash_in - p.cash_expenses
-    row.variance = p.actual_cash - row.expected_cash
+    if p.cash_expenses is None:
+        from app.config import get_settings
+        local_expense_day = func.date(func.timezone(get_settings().local_timezone, OperatingExpense.occurred_at))
+        cash_expenses = db.execute(select(func.coalesce(func.sum(OperatingExpense.amount), 0)).where(local_expense_day == p.business_date, OperatingExpense.payment_method == "CASH")).scalar_one()
+    else:
+        cash_expenses = p.cash_expenses
+    row = DailyCashReconciliation(business_date=p.business_date, opening_cash=p.opening_cash, cash_sales=cash_sales, cash_expenses=cash_expenses, other_cash_in=p.other_cash_in, actual_cash=p.actual_cash, notes=p.notes.strip() if p.notes else None, recorded_by=user.id)
+    row.expected_cash = p.opening_cash + cash_sales + p.other_cash_in - cash_expenses
     db.add(row)
     try:
         db.flush()
