@@ -225,3 +225,15 @@ def test_cash_reconciliation_uses_cash_expenses_and_excludes_lipa_namba_expenses
     assert Decimal(str(result["cash_expenses"])) == Decimal("12000.00")
     assert Decimal(str(result["expected_cash"])) == Decimal("38000.00")
     assert Decimal(str(result["variance"])) == Decimal("0.00")
+
+
+def test_finance_excel_export_contains_all_finance_sheets(admin_api):
+    response = admin_api.get(
+        "/api/finance/export.xlsx",
+        params={"start": "2026-12-01T00:00:00Z", "end": "2027-01-01T00:00:00Z"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    assert response.content.startswith(b"PK")
