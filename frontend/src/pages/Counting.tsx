@@ -146,7 +146,7 @@ export default function Counting() {
     setActive(s)
     setCountMode(draftModesRef.current[id] ?? (s.events.length ? s.events[s.events.length - 1].count_mode : "CURRENT"))
     setLines(draftsRef.current[id] ?? [])
-  }, [])
+  }, [countMode])
 
   const closeSessionPanel = useCallback(() => {
     if (activeIdRef.current !== null) {
@@ -156,7 +156,7 @@ export default function Counting() {
     activeIdRef.current = null
     setActive(null)
     setLines([])
-  }, [])
+  }, [countMode])
 
   // Deep-link: /counting?medicine_id=3 → open the new-session flow with that medicine
   useEffect(() => {
