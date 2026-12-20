@@ -15,7 +15,9 @@ type FinanceSummary = {
 }
 type Receipt = { id:number; medicine_name:string; quantity:number; unit_cost:number; purchase_total:number; supplier:string|null; reference_number:string|null; occurred_at:string }
 type Sale = { id:number; medicine_name:string; quantity:number; unit_price:number; revenue:number; occurred_at:string }
-type Expense = { id:number; category:string; description:string; amount:number; occurred_at:string }\ntype DailySale = { date:string; transactions:number; units_sold:number; revenue:number }\ntype CashReconciliation = { id:number; business_date:string; opening_cash:number; cash_sales:number; cash_expenses:number; other_cash_in:number; expected_cash:number; actual_cash:number; variance:number; notes:string|null }
+type Expense = { id:number; category:string; description:string; amount:number; occurred_at:string }
+type DailySale = { date:string; transactions:number; units_sold:number; revenue:number }
+type CashReconciliation = { id:number; business_date:string; opening_cash:number; cash_sales:number; cash_expenses:number; other_cash_in:number; expected_cash:number; actual_cash:number; variance:number; notes:string|null }
 
 export default function Reports() {
   const [tab, setTab] = useState<'variance' | 'levels' | 'finance'>('variance')
@@ -28,7 +30,16 @@ export default function Reports() {
   const [summary,setSummary]=useState<FinanceSummary|null>(null)
   const [receipts,setReceipts]=useState<Receipt[]>([])
   const [sales,setSales]=useState<Sale[]>([])
-  const [expenses,setExpenses]=useState<Expense[]>([])\n  const [dailySales,setDailySales]=useState<DailySale[]>([])\n  const [cashRows,setCashRows]=useState<CashReconciliation[]>([])\n  const [cashDate,setCashDate]=useState(new Date().toISOString().slice(0,10))\n  const [openingCash,setOpeningCash]=useState('0')\n  const [cashSales,setCashSales]=useState('0')\n  const [cashExpenses,setCashExpenses]=useState('0')\n  const [otherCashIn,setOtherCashIn]=useState('0')\n  const [actualCash,setActualCash]=useState('0')\n  const [cashNotes,setCashNotes]=useState('')
+  const [expenses,setExpenses]=useState<Expense[]>([])
+  const [dailySales,setDailySales]=useState<DailySale[]>([])
+  const [cashRows,setCashRows]=useState<CashReconciliation[]>([])
+  const [cashDate,setCashDate]=useState(new Date().toISOString().slice(0,10))
+  const [openingCash,setOpeningCash]=useState('0')
+  const [cashSales,setCashSales]=useState('0')
+  const [cashExpenses,setCashExpenses]=useState('0')
+  const [otherCashIn,setOtherCashIn]=useState('0')
+  const [actualCash,setActualCash]=useState('0')
+  const [cashNotes,setCashNotes]=useState('')
 
   const load = useCallback(async () => {
     setLoading(true); setError(null)
@@ -39,7 +50,9 @@ export default function Reports() {
           api.get<FinanceSummary>(`/api/finance/summary?start=${encodeURIComponent(start)}&end=${encodeURIComponent(new Date(new Date(month+'-01T00:00:00').setMonth(new Date(month+'-01T00:00:00').getMonth()+1)).toISOString())}`),
           api.get<Receipt[]>(`/api/finance/receipts?start=${encodeURIComponent(start)}&end=${encodeURIComponent(new Date(new Date(month+'-01T00:00:00').setMonth(new Date(month+'-01T00:00:00').getMonth()+1)).toISOString())}`),
           api.get<Sale[]>(`/api/finance/sales?start=${encodeURIComponent(start)}&end=${encodeURIComponent(new Date(new Date(month+'-01T00:00:00').setMonth(new Date(month+'-01T00:00:00').getMonth()+1)).toISOString())}`),
-          api.get<Expense[]>(`/api/finance/expenses?start=${encodeURIComponent(start)}&end=${encodeURIComponent(new Date(new Date(month+'-01T00:00:00').setMonth(new Date(month+'-01T00:00:00').getMonth()+1)).toISOString())}`),\n          api.get<DailySale[]>(`/api/finance/daily-sales?start=${encodeURIComponent(start)}&end=${encodeURIComponent(new Date(new Date(month+'-01T00:00:00').setMonth(new Date(month+'-01T00:00:00').getMonth()+1)).toISOString())}`),\n          api.get<CashReconciliation[]>(`/api/finance/cash-reconciliation?start=${encodeURIComponent(start)}&end=${encodeURIComponent(new Date(new Date(month+'-01T00:00:00').setMonth(new Date(month+'-01T00:00:00').getMonth()+1)).toISOString())}`)
+          api.get<Expense[]>(`/api/finance/expenses?start=${encodeURIComponent(start)}&end=${encodeURIComponent(new Date(new Date(month+'-01T00:00:00').setMonth(new Date(month+'-01T00:00:00').getMonth()+1)).toISOString())}`),
+          api.get<DailySale[]>(`/api/finance/daily-sales?start=${encodeURIComponent(start)}&end=${encodeURIComponent(new Date(new Date(month+'-01T00:00:00').setMonth(new Date(month+'-01T00:00:00').getMonth()+1)).toISOString())}`),
+          api.get<CashReconciliation[]>(`/api/finance/cash-reconciliation?start=${encodeURIComponent(start)}&end=${encodeURIComponent(new Date(new Date(month+'-01T00:00:00').setMonth(new Date(month+'-01T00:00:00').getMonth()+1)).toISOString())}`)
         ])
         setSummary(sum);setReceipts(rec);setSales(sale);setExpenses(exp);setDailySales(daily);setCashRows(cash)
       } else if (tab === 'variance') {
