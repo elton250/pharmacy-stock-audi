@@ -65,6 +65,41 @@ def summary(start:datetime|None=None,end:datetime|None=None,db:DbSession=Depends
     return {"different_medicine_types_received":db.execute(typesq).scalar_one(),"total_units_received":receipts,"total_units_sold":sales,"sales_revenue":revenue,"purchase_cost":purchases,"operating_expenses":expenses,"gross_margin_before_operating_expenses":revenue-purchases,"net_after_purchase_cost_and_operating_expenses":revenue-purchases-expenses}
 
 
+@router.get("/daily-sales")
+def daily_sales(
+    start: datetime | None = None,
+    end: datetime | None = None,
+    db: DbSession = Depends(get_db),
+    user: User = Depends(require_permission("report:view")),
+):
+    """Sales totals grouped by the pharmacy's configured local calendar day."""
+    from app.config import get_settings
+
+    local_day = func.date(func.timezone(get_settings().local_timezone, MedicineSale.occurred_at))
+    query = select(
+        local_day.label("sale_date"),
+        func.count(MedicineSale.id).label("transactions"),
+        func.coalesce(func.sum(MedicineSale.quantity), 0).label("units_sold"),
+        func.coalesce(func.sum(MedicineSale.quantity * MedicineSale.unit_price), 0).label("revenue"),
+    )
+    if start:
+        query = query.where(MedicineSale.occurred_at >= start)
+    if end:
+        query = query.where(MedicineSale.occurred_at < end)
+    rows = db.execute(
+        query.group_by(local_day).order_by(local_day.desc())
+    ).all()
+    return [
+        {
+            "date": row.sale_date.isoformat(),
+            "transactions": row.transactions,
+            "units_sold": row.units_sold,
+            "revenue": row.revenue,
+        }
+        for row in rows
+    ]
+
+
 @router.get("/receipts")
 def list_receipts(
     start: datetime | None = None,
