@@ -125,4 +125,4 @@ def test_daily_cash_reconciliation_rejects_duplicate_business_date(admin_api):
     first = admin_api.post("/api/finance/cash-reconciliation", json=payload)
     second = admin_api.post("/api/finance/cash-reconciliation", json=payload)
     assert first.status_code == 201, first.text
-    assert second.status_code == 500
+    assert second.status_code == 409
