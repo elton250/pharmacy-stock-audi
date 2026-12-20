@@ -349,9 +349,12 @@ def test_new_and_current_modes_are_separate_and_new_receipt_requires_approval(ap
     assert before_item["physical_stock"] is None
 
     api.post("/api/auth/logout")
-    login(api, "pharma1", "pharmapass123")
+    login(api, "counter1", "counterpass123")
     submitted = api.post(f"/api/counting/sessions/{session_id}/submit")
     assert submitted.status_code == 200, submitted.text
+
+    api.post("/api/auth/logout")
+    login(api, "pharma1", "pharmapass123")
     approved = api.post(
         f"/api/counting/sessions/{session_id}/review",
         json={"decision": "APPROVED"},
