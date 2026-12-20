@@ -168,6 +168,10 @@ export interface StockAuditOut {
   completed_at?: string | null
   created_at: string
   items: StockAuditItemOut[]
+  present_cash: string
+  cash_sales: string
+  lipa_namba_sales: string
+  period_expenses: string
 }
 
 export interface VarianceReportRow {
