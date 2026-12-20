@@ -1,5 +1,5 @@
 """Stock receipts, medicine sales and operating expenses."""
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from io import BytesIO
 from fastapi import APIRouter, Depends, Request, Query
