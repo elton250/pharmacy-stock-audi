@@ -1,6 +1,6 @@
 """Finance workflows: receipts, sales, expenses and daily sales reporting."""
 from decimal import Decimal
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from app.models.audits import StockAudit
 
@@ -304,14 +304,42 @@ def test_audit_present_cash_sums_daily_cash_and_lipa_sales_only_between_audits(a
     completed = admin_api.post(f"/api/audits/{second_id}/complete")
     assert completed.status_code == 200, completed.text
     current = db.get(StockAudit, second_id)
+    current.audit_date = date(2026, 12, 13)
     current.completed_at = datetime(2026, 12, 13, 12, tzinfo=timezone.utc)
     db.commit()
+
+    # Transactions recorded later on the audit date still belong to the
+    # period, even though they occurred after the audit was marked complete.
+    late_cash = admin_api.post(
+        "/api/finance/sales",
+        json={
+            "medicine_id": medicine["id"], "quantity": "5", "unit_price": "100",
+            "payment_method": "CASH", "occurred_at": "2026-12-13T16:00:00+00:00",
+        },
+    )
+    late_lipa = admin_api.post(
+        "/api/finance/sales",
+        json={
+            "medicine_id": medicine["id"], "quantity": "2", "unit_price": "150",
+            "payment_method": "LIPA_NAMBA", "occurred_at": "2026-12-13T17:00:00+00:00",
+        },
+    )
+    late_expense = admin_api.post(
+        "/api/finance/expenses",
+        json={
+            "category": "Test expense", "description": "After completion on audit date",
+            "amount": "50", "occurred_at": "2026-12-13T18:00:00+00:00",
+        },
+    )
+    assert late_cash.status_code == 201, late_cash.text
+    assert late_lipa.status_code == 201, late_lipa.text
+    assert late_expense.status_code == 201, late_expense.text
 
     detail = admin_api.get(f"/api/audits/{second_id}")
     assert detail.status_code == 200, detail.text
     result = detail.json()
-    assert Decimal(str(result["cash_sales"])) == Decimal("1700.00")
-    assert Decimal(str(result["lipa_namba_sales"])) == Decimal("1200.00")
-    assert Decimal(str(result["present_cash"])) == Decimal("2900.00")
+    assert Decimal(str(result["cash_sales"])) == Decimal("2200.00")
+    assert Decimal(str(result["lipa_namba_sales"])) == Decimal("1500.00")
+    assert Decimal(str(result["present_cash"])) == Decimal("3700.00")
     # Expenses are reported separately; Present Cash is not reduced by them.
-    assert Decimal(str(result["period_expenses"])) == Decimal("300.00")
+    assert Decimal(str(result["period_expenses"])) == Decimal("350.00")
