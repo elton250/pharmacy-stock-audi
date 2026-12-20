@@ -273,7 +273,7 @@ export default function Counting() {
       }
       const pkg = configured[0]
       setLines(prev => {
-        const existing = prev.find(l => l.package_config_id === pkg.id && l.partial_units === '')
+        const existing = prev.find(l => l.package_config_id === pkg.id && l.partial_units === '' && l.source === 'BARCODE')
         if (existing) return prev.map(l => l.key === existing.key ? { ...l, quantity: String(Number(l.quantity || 0) + 1) } : l)
         return [...prev, { key: lineSeq++, package_config_id: pkg.id, package_label: pkg.name, quantity: '1', partial_units: '', units_per_unit: Number(pkg.units_in_base ?? pkg.units_per_parent), source: 'BARCODE' }]
       })
