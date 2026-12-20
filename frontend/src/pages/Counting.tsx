@@ -807,6 +807,17 @@ function ActiveSession({
   const packages = medicine?.packages ?? []
   const status = session.status
   const [packageBarcode, setPackageBarcode] = useState('')
+  const packageBarcodeInputRef = useRef<HTMLInputElement>(null)
+  const restoreScannerFocusRef = useRef(false)
+
+  // USB scanners act like keyboards. Restore focus after each asynchronous
+  // lookup so operators can scan consecutive packages without clicking again.
+  useEffect(() => {
+    if (!busy && restoreScannerFocusRef.current && status === 'IN_PROGRESS' && canOperate) {
+      packageBarcodeInputRef.current?.focus()
+      restoreScannerFocusRef.current = false
+    }
+  }, [busy, status, canOperate])
 
   return (
     <div className="card">
@@ -849,8 +860,15 @@ function ActiveSession({
             </Alert>
           </div>
           <Field label="USB barcode scanner — scan full-box here" hint="Connect the USB scanner, click this field once, then scan. Most USB scanners type the barcode and send Enter automatically; each successful scan adds one package.">
-            <input autoFocus aria-label="USB barcode scanner input" value={packageBarcode} onChange={e => setPackageBarcode(e.target.value)} onKeyDown={e => {
-              if (e.key === 'Enter') { e.preventDefault(); const code = packageBarcode; setPackageBarcode(''); void onScanPackage(code) }
+            <input ref={packageBarcodeInputRef} autoFocus aria-label="USB barcode scanner input" value={packageBarcode} onChange={e => setPackageBarcode(e.target.value)} onKeyDown={e => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                const code = packageBarcode
+                if (!code.trim() || busy) return
+                restoreScannerFocusRef.current = true
+                setPackageBarcode('')
+                void onScanPackage(code)
+              }
             }} placeholder="Ready for USB scanner…" disabled={busy} />
           </Field>
           <p className="muted">
