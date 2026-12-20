@@ -9,20 +9,87 @@ import json
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 from app.config import get_settings
 from app.errors import ApiError
+
+MAX_PROVIDER_RESPONSE_BYTES = 256 * 1024
+SUPPORTED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+
+
+def _invalid_response() -> ApiError:
+    return ApiError(502, "Vision AI returned an invalid counting response", "vision_ai_invalid_response")
+
+
+def _parse_result(payload: Any, model: str) -> dict:
+    """Validate provider output strictly; never coerce strings into safety flags."""
+    try:
+        raw = payload["choices"][0]["message"]["content"]
+        result = json.loads(raw)
+        if not isinstance(result, dict):
+            raise ValueError("result must be an object")
+
+        count = result.get("visible_tablet_count")
+        if count is not None and (
+            isinstance(count, bool)
+            or not isinstance(count, (int, float))
+            or not float(count).is_integer()
+            or count < 0
+            or count > 10000
+        ):
+            raise ValueError("invalid count")
+
+        confidence_value = result.get("confidence", 0)
+        if isinstance(confidence_value, bool) or not isinstance(confidence_value, (int, float)):
+            raise ValueError("invalid confidence")
+        confidence = float(confidence_value)
+        if not 0 <= confidence <= 1:
+            raise ValueError("confidence outside range")
+
+        uncertain = result.get("uncertain", True)
+        if not isinstance(uncertain, bool):
+            raise ValueError("uncertain must be boolean")
+
+        medicine_text = result.get("medicine_text")
+        if medicine_text is not None and not isinstance(medicine_text, str):
+            raise ValueError("medicine_text must be text")
+        notes = result.get("notes", "")
+        if notes is not None and not isinstance(notes, str):
+            raise ValueError("notes must be text")
+
+        return {
+            "visible_tablet_count": int(count) if count is not None else None,
+            "confidence": confidence,
+            "medicine_text": medicine_text[:160] if medicine_text else None,
+            "uncertain": uncertain,
+            "notes": (notes or "")[:500],
+            "provider_model": model,
+            "requires_human_confirmation": True,
+        }
+    except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise _invalid_response() from exc
 
 
 def count_blister_tablets(image_path: str, content_type: str) -> dict:
     settings = get_settings()
     if not settings.vision_ai_api_key:
         raise ApiError(503, "Vision AI is not configured. Set VISION_AI_API_KEY on the server.", "vision_ai_not_configured")
+    if content_type not in SUPPORTED_IMAGE_TYPES:
+        raise ApiError(415, "Unsupported captured image type", "unsupported_image_type")
+
     path = Path(image_path)
     if not path.is_file():
         raise ApiError(410, "The captured image is no longer available. Capture it again.", "capture_image_unavailable")
 
-    encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+    try:
+        image_bytes = path.read_bytes()
+    except OSError as exc:
+        raise ApiError(410, "The captured image is no longer available. Capture it again.", "capture_image_unavailable") from exc
+    if not image_bytes:
+        raise ApiError(410, "The captured image is empty. Capture it again.", "capture_image_unavailable")
+
+    encoded = base64.b64encode(image_bytes).decode("ascii")
     prompt = (
         "Analyze this photograph of a medicine blister pack. Count only individual tablets/capsules "
         "that are visibly present in their pockets. Do not count empty pockets, printed graphics, "
@@ -55,27 +122,14 @@ def count_blister_tablets(image_path: str, content_type: str) -> dict:
     )
     try:
         with urllib.request.urlopen(request, timeout=settings.vision_ai_timeout_seconds) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-        raw = payload["choices"][0]["message"]["content"]
-        result = json.loads(raw)
-        count = result.get("visible_tablet_count")
-        confidence = float(result.get("confidence", 0))
-        if count is not None and (isinstance(count, bool) or int(count) != count or int(count) < 0):
-            raise ValueError("invalid count")
-        if not 0 <= confidence <= 1:
-            raise ValueError("invalid confidence")
-        return {
-            "visible_tablet_count": int(count) if count is not None else None,
-            "confidence": confidence,
-            "medicine_text": result.get("medicine_text"),
-            "uncertain": bool(result.get("uncertain", True)),
-            "notes": str(result.get("notes") or "")[:500],
-            "provider_model": settings.vision_ai_model,
-            "requires_human_confirmation": True,
-        }
+            raw_payload = response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
+        if len(raw_payload) > MAX_PROVIDER_RESPONSE_BYTES:
+            raise _invalid_response()
+        payload = json.loads(raw_payload.decode("utf-8"))
+        return _parse_result(payload, settings.vision_ai_model)
     except urllib.error.HTTPError as exc:
         raise ApiError(502, f"Vision AI provider returned HTTP {exc.code}", "vision_ai_provider_error") from exc
     except (urllib.error.URLError, TimeoutError) as exc:
         raise ApiError(503, "Vision AI service is temporarily unavailable", "vision_ai_unavailable") from exc
-    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
-        raise ApiError(502, "Vision AI returned an invalid counting response", "vision_ai_invalid_response") from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise _invalid_response() from exc
