@@ -1,7 +1,7 @@
 """record how each static count line was captured
 
 Revision ID: a4d8c2e91f60
-Revises: c8f2a4b91d7e
+Revises: 6c4e8a1f2d90
 """
 from collections.abc import Sequence
 
