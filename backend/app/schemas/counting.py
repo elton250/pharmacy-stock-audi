@@ -26,6 +26,7 @@ class CountEventLineIn(BaseModel):
 
 
 class CountSubmitRequest(BaseModel):
+    count_mode: Literal["NEW", "CURRENT"] = "CURRENT"
     medicine_id: Optional[int] = None  # must match active medicine when provided
     idempotency_key: str = Field(min_length=8, max_length=100)
     lines: list[CountEventLineIn] = Field(min_length=1)
@@ -52,6 +53,7 @@ class CountEventOut(BaseModel):
     operator_id: int
     operator_username: Optional[str] = None
     total_base_units: Decimal
+    count_mode: Literal["NEW", "CURRENT"] = "CURRENT"
     idempotency_key: str
     notes: Optional[str] = None
     created_at: datetime
