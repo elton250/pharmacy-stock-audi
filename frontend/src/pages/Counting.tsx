@@ -82,6 +82,7 @@ export default function Counting() {
   // Unsaved draft lines are kept per session id so switching panels (or a page
   // reload) never silently discards a half-entered count.
   const draftsRef = useRef<Record<number, LineDraft[]>>({})
+  const draftModesRef = useRef<Record<number, "NEW" | "CURRENT">>({})
   const linesRef = useRef<LineDraft[]>([])
   const activeIdRef = useRef<number | null>(null)
   // Reuse the same idempotency key for retries of an identical unsaved payload.
@@ -139,15 +140,19 @@ export default function Counting() {
     // Stash the draft of the session we are leaving, restore the one we enter.
     if (activeIdRef.current !== null && activeIdRef.current !== id) {
       draftsRef.current[activeIdRef.current] = linesRef.current
+      draftModesRef.current[activeIdRef.current] = countMode
     }
     activeIdRef.current = id
     setActive(s)
-    setCountMode(s.events.length ? s.events[s.events.length - 1].count_mode : "CURRENT")
+    setCountMode(draftModesRef.current[id] ?? (s.events.length ? s.events[s.events.length - 1].count_mode : "CURRENT"))
     setLines(draftsRef.current[id] ?? [])
   }, [])
 
   const closeSessionPanel = useCallback(() => {
-    if (activeIdRef.current !== null) draftsRef.current[activeIdRef.current] = linesRef.current
+    if (activeIdRef.current !== null) {
+      draftsRef.current[activeIdRef.current] = linesRef.current
+      draftModesRef.current[activeIdRef.current] = countMode
+    }
     activeIdRef.current = null
     setActive(null)
     setLines([])
@@ -817,8 +822,8 @@ function ActiveSession({
           </div>
         </div>
         <div className="right">
-          <div className="stat-value">{fmt(session.total_counted_base_units)}</div>
-          <div className="stat-label">base units counted so far ({session.events.length} count event{session.events.length === 1 ? '' : 's'})</div>
+          <div className="stat-value">{fmt(session.total_current_base_units)} CURRENT</div>
+          <div className="stat-label">{fmt(session.total_new_base_units)} NEW ITEMS · {session.events.length} saved event(s)</div>
         </div>
       </div>
 
@@ -1059,8 +1064,7 @@ function ActiveSessionCard({
 
       <div className="flex mt" style={{ justifyContent: 'space-between' }}>
         <div className="muted">
-          Counted so far: <strong>{fmt(session.total_counted_base_units)}</strong> base units in{' '}
-          {session.events.length} count event{session.events.length === 1 ? '' : 's'}
+          Current Items: <strong>{fmt(session.total_current_base_units)}</strong> · New Items: <strong>{fmt(session.total_new_base_units)}</strong> base units
         </div>
         <div className="btn-row">
           {canResume && (
