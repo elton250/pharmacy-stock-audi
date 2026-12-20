@@ -13,6 +13,7 @@ interface LineDraft {
   quantity: string
   partial_units: string
   units_per_unit: number // base units per full package (1 for loose)
+  source: 'CAMERA' | 'BARCODE' | 'MANUAL'
 }
 
 let lineSeq = 1
@@ -215,7 +216,7 @@ export default function Counting() {
     if (!active?.active_medicine) return
     setLines((prev) => [
       ...prev,
-      { key: lineSeq++, package_config_id: null, package_label: 'Loose base units', quantity: '1', partial_units: '', units_per_unit: 1 },
+      { key: lineSeq++, package_config_id: null, package_label: 'Loose base units', quantity: '1', partial_units: '', units_per_unit: 1, source: 'MANUAL' },
     ])
   }
 
@@ -274,7 +275,7 @@ export default function Counting() {
       setLines(prev => {
         const existing = prev.find(l => l.package_config_id === pkg.id && l.partial_units === '')
         if (existing) return prev.map(l => l.key === existing.key ? { ...l, quantity: String(Number(l.quantity || 0) + 1) } : l)
-        return [...prev, { key: lineSeq++, package_config_id: pkg.id, package_label: pkg.name, quantity: '1', partial_units: '', units_per_unit: Number(pkg.units_in_base ?? pkg.units_per_parent) }]
+        return [...prev, { key: lineSeq++, package_config_id: pkg.id, package_label: pkg.name, quantity: '1', partial_units: '', units_per_unit: Number(pkg.units_in_base ?? pkg.units_per_parent), source: 'BARCODE' }]
       })
       show('One ' + pkg.name + ' added to this audit count')
     } catch (err) {
@@ -296,6 +297,7 @@ export default function Counting() {
         quantity: Number(l.quantity || 0),
         partial_units:
           l.package_config_id !== null && l.partial_units !== '' ? Number(l.partial_units) : null,
+        source: l.source,
       }))
       const fingerprint = JSON.stringify({ session_id: active.id, lines: countLines })
       if (countLines.length === 0) {
@@ -608,8 +610,8 @@ export default function Counting() {
             />
             {active.status === 'IN_PROGRESS' && active.active_medicine && canOperate(active) && can('count:perform') && (
               <div className="mt">
-                <h2>Count tablets from blister</h2>
-                <p className="muted">AI counts visible tablets. The medicine must match the active medicine above; confirm the result to add it to this session's unsaved draft.</p>
+                <h2>Count cut blister pieces</h2>
+                <p className="muted">Weka vipande vyote vilivyokatwa vya dawa hii hii kwenye tray moja. Usichanganye dawa tofauti. Sambaza vipande ili vidonge visionekane vimefunikiana; AI itahesabu vinavyoonekana tu. Kagua na uthibitishe kabla ya kuongeza hesabu.</p>
                 <CameraCapture
                   activeMedicine={{ id: active.active_medicine.id, name: active.active_medicine.name }}
                   onBlisterCountAccepted={(count) => {
@@ -620,6 +622,7 @@ export default function Counting() {
                       quantity: String(count),
                       partial_units: '',
                       units_per_unit: 1,
+                      source: 'CAMERA',
                     }])
                     show(count + ' tablets added to the current session draft. Press Save count to record.')
                   }}
@@ -861,6 +864,7 @@ function ActiveSession({
               <Field label="Base units">
                 <input readOnly value={fmt(lineBaseLocal(l, packages))} />
               </Field>
+              <Field label="Source"><span className="mono">{l.source}</span></Field>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => onRemoveLine(l.key)}>
                 ✕
               </button>
@@ -938,7 +942,7 @@ function ActiveSession({
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>When</th><th>Operator</th><th>Lines</th><th>Total (base)</th></tr>
+                <tr><th>When</th><th>Operator</th><th>Lines / source</th><th>Total (base)</th></tr>
               </thead>
               <tbody>
                 {session.events.map((e) => (
@@ -948,6 +952,7 @@ function ActiveSession({
                     <td>
                       {e.lines.map((l, i) => (
                         <div key={i} className="mono" style={{ fontSize: 12 }}>
+                          <strong>{l.source}</strong>{' · '}
                           {l.is_partial_package
                             ? `cut ${l.package_name ?? 'base'} (${fmt(l.partial_units)}) = ${fmt(l.base_units)}`
                             : `${fmt(l.quantity, 0)} × ${l.package_name ?? medicine?.base_unit ?? 'unit'} = ${fmt(l.base_units)}`}
