@@ -67,6 +67,28 @@ export default function Reports() {
   useEffect(() => { void load() }, [load])
   const money=(v:number)=>'TZS '+fmt(v,2)
   const date=(v:string)=>new Date(v).toLocaleString()
+  const exportFinance = async () => {
+    try {
+      const start = new Date(month + '-01T00:00:00').toISOString()
+      const end = new Date(new Date(month + '-01T00:00:00').setMonth(new Date(month + '-01T00:00:00').getMonth() + 1)).toISOString()
+      const response = await fetch(`/api/finance/export.xlsx?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`, { credentials: 'include' })
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}))
+        throw new Error(body.detail || 'Could not export finance report')
+      }
+      const blob = await response.blob()
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `pharmacy-finance-${month}.xlsx`
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not export finance report')
+    }
+  }
 
   return <div>
     <div className="page-header"><div><h1>Reports</h1><p>Stock variance, stock levels, receipts, sales and operating costs.</p></div>
@@ -78,7 +100,7 @@ export default function Reports() {
     </div>
     {error&&<Alert kind="error">{error}</Alert>}
     {tab==='finance'?<div>
-      <div className="toolbar"><label className="field"><span className="field-label">Month</span><input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div>
+      <div className="toolbar"><label className="field"><span className="field-label">Month</span><input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label><button className="btn btn-ghost" type="button" onClick={()=>void exportFinance()}>Export Excel</button></div>
       {loading?<Spinner/>:summary&&<>
         <div className="grid grid-2">
           {[
