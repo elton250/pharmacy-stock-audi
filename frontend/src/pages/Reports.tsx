@@ -130,5 +130,22 @@ export default function Reports() {
         {rows&&<Pagination page={rows.page} pageSize={rows.page_size} total={rows.total} onPage={setPage}/>}
       </>}
     </div>}
+    <div className="card mt">
+      <h2>Logical audit example — illustrative data</h2>
+      <p className="muted">Mfano wa mahesabu ya audit moja. Hizi ni namba za mfano tu, si taarifa halisi za duka. Stock inahesabiwa kwa base units za dawa.</p>
+      <div className="table-wrap"><table><thead><tr><th>Medicine</th><th>Old items</th><th>New items</th><th>Total items</th><th>Camera</th><th>Barcode</th><th>Manual</th><th>Current items</th><th>Sold items</th></tr></thead><tbody>
+        <tr><td><strong>Amoxicillin 500mg</strong></td><td>200</td><td>50</td><td>250</td><td>47</td><td>100</td><td>10</td><td><strong>157</strong></td><td><strong>93</strong></td></tr>
+      </tbody></table></div>
+      <p><strong>Stock calculation:</strong> Total Items = 200 + 50 = 250. Current Items = 47 + 100 + 10 = 157. Sold Items = 250 − 157 = 93.</p>
+      <div className="table-wrap"><table><thead><tr><th>Finance calculation</th><th>Example (TZS)</th></tr></thead><tbody>
+        <tr><td>Selling price per tablet</td><td>500</td></tr>
+        <tr><td>Estimated sales (93 × 500)</td><td>46,500</td></tr>
+        <tr><td>Less: expenditure for this audit period</td><td>6,500</td></tr>
+        <tr><td>Expected sales cash after expenses</td><td><strong>40,000</strong></td></tr>
+        <tr><td>Present cash from sales after expenses</td><td>39,500</td></tr>
+        <tr><td>Cash difference (present − expected)</td><td><strong>-500 (shortage)</strong></td></tr>
+      </tbody></table></div>
+      <p className="muted">Muhimu: Sold Items ni makadirio yanayotokana na tofauti ya stock. Mgawanyo wa Cash na Lipa Namba unatokana na miamala ya mauzo iliyorekodiwa; Lipa Namba haiingii kwenye fedha za droo. Cash reconciliation ya droo pia huzingatia opening cash na cash expenses. Baada ya audit kuidhinishwa, Current Items (157) huwa Old Items ya audit inayofuata.</p>
+    </div>
   </div>
 }
