@@ -121,6 +121,7 @@ class CountEventLine(Base):
     partial_units: Mapped[Optional[Decimal]] = mapped_column(Numeric(14, 3), nullable=True)
     base_units: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False)
     is_partial_package: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    source: Mapped[str] = mapped_column(String(20), nullable=False, default="MANUAL")
 
     event: Mapped[CountEvent] = relationship("CountEvent", back_populates="lines")
     package = relationship("PackageConfiguration", lazy="selectin")
