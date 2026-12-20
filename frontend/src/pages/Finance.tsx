@@ -94,6 +94,7 @@ export default function Finance({ mode }: { mode: Mode }) {
     </Field>
     <div className="muted">Stock transaction quantity: <strong>{fmt(baseQuantity)} {medicine.base_unit}s</strong></div>
   </>}
+  {mode==='sales'&&<Field label="Payment method"><select value={paymentMethod} onChange={e=>setPaymentMethod(e.target.value as 'CASH'|'LIPA_NAMBA')}><option value="CASH">Cash</option><option value="LIPA_NAMBA">Lipa Namba</option></select></Field>}
   {mode==='stock-in'&&<><Field label="Supplier"><input value={supplier} onChange={e=>setSupplier(e.target.value)} maxLength={250}/></Field><Field label="Reference / invoice"><input value={reference} onChange={e=>setReference(e.target.value)} maxLength={120}/></Field></>}
   </>}
   <Field label={mode==='stock-in'?'Purchase cost per base unit (TZS)':mode==='sales'?'Selling price per base unit (TZS)':'Amount (TZS)'}><input type="number" min="0" step="0.01" value={price} onChange={e=>setPrice(e.target.value)} required/></Field>
