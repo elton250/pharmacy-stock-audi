@@ -301,7 +301,7 @@ export default function Counting() {
       }))
       const fingerprint = JSON.stringify({ session_id: active.id, lines: countLines })
       if (countLines.length === 0) {
-        countLines.push({ package_config_id: null, quantity: 0, partial_units: null })
+        countLines.push({ package_config_id: null, quantity: 0, partial_units: null, source: 'MANUAL' })
       }
       if (!countRetryRef.current || countRetryRef.current.fingerprint !== fingerprint) {
         countRetryRef.current = { fingerprint, key: crypto.randomUUID() }
