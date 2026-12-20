@@ -833,8 +833,8 @@ function ActiveSession({
           <div className="mb">
             <div className="muted mb">Choose where every Manual, Barcode and Camera entry in this save will go:</div>
             <div className="btn-row">
-              <button type="button" className={countMode === "CURRENT" ? "btn btn-primary" : "btn btn-ghost"} onClick={() => onCountModeChange("CURRENT")} disabled={busy}>Current Items</button>
-              <button type="button" className={countMode === "NEW" ? "btn btn-primary" : "btn btn-ghost"} onClick={() => onCountModeChange("NEW")} disabled={busy}>New Items</button>
+              <button type="button" className={countMode === "CURRENT" ? "btn" : "btn btn-ghost"} onClick={() => onCountModeChange("CURRENT")} disabled={busy}>Current Items</button>
+              <button type="button" className={countMode === "NEW" ? "btn" : "btn btn-ghost"} onClick={() => onCountModeChange("NEW")} disabled={busy}>New Items</button>
             </div>
             <Alert kind={countMode === "NEW" ? "warning" : "info"}>
               {countMode === "NEW"
