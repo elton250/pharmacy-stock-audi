@@ -85,3 +85,44 @@ def test_sale_rejects_insufficient_stock_without_creating_sale(admin_api):
     sales = admin_api.get("/api/finance/sales")
     assert sales.status_code == 200
     assert sales.json() == []
+
+
+def test_daily_cash_reconciliation_calculates_expected_and_variance(admin_api):
+    response = admin_api.post(
+        "/api/finance/cash-reconciliation",
+        json={
+            "business_date": "2026-12-19",
+            "opening_cash": "100000.00",
+            "cash_sales": "250000.00",
+            "cash_expenses": "35000.00",
+            "other_cash_in": "5000.00",
+            "actual_cash": "318000.00",
+            "notes": "Electricity and water paid",
+        },
+    )
+    assert response.status_code == 201, response.text
+    result = response.json()
+    assert Decimal(str(result["expected_cash"])) == Decimal("320000.00")
+    assert Decimal(str(result["variance"])) == Decimal("-2000.00")
+
+    listed = admin_api.get(
+        "/api/finance/cash-reconciliation",
+        params={"start": "2026-12-19T00:00:00", "end": "2026-12-20T00:00:00"},
+    )
+    assert listed.status_code == 200, listed.text
+    assert listed.json()[0]["business_date"] == "2026-12-19"
+    assert Decimal(str(listed.json()[0]["actual_cash"])) == Decimal("318000.00")
+
+
+def test_daily_cash_reconciliation_rejects_duplicate_business_date(admin_api):
+    payload = {
+        "business_date": "2026-12-19",
+        "opening_cash": "0",
+        "cash_sales": "100",
+        "cash_expenses": "0",
+        "actual_cash": "100",
+    }
+    first = admin_api.post("/api/finance/cash-reconciliation", json=payload)
+    second = admin_api.post("/api/finance/cash-reconciliation", json=payload)
+    assert first.status_code == 201, first.text
+    assert second.status_code == 500
