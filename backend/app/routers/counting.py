@@ -326,10 +326,11 @@ def submit_count(
             item[1],
             item[2] is not None,
             item[2] or Decimal("0"),
+            item[3],
         )
         requested_lines = sorted(
             [
-                (line.package_config_id, line.quantity, line.partial_units)
+                (line.package_config_id, line.quantity, line.partial_units, line.source)
                 for line in payload.lines
             ],
             key=line_sort_key,
@@ -393,6 +394,7 @@ def submit_count(
                 partial_units=line.partial_units,
                 base_units=base,
                 is_partial_package=is_partial,
+                source=line.source,
             )
         )
 
@@ -427,6 +429,7 @@ def submit_count(
                     "quantity": str(l.quantity),
                     "partial_units": str(l.partial_units) if l.partial_units is not None else None,
                     "base_units": str(l.base_units),
+                    "source": l.source,
                 }
                 for l in line_rows
             ],
