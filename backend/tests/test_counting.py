@@ -336,13 +336,22 @@ def test_new_and_current_modes_are_separate_and_new_receipt_requires_approval(ap
         },
     )
     assert new_count.status_code == 201, new_count.text
-    assert current_count.status_code == 201, current_count.text
     assert new_count.json()["count_mode"] == "NEW"
-    assert current_count.json()["count_mode"] == "CURRENT"
 
     # A NEW-only in-progress session remains the single active session.
     active = api.get("/api/counting/sessions/active").json()
     assert active["id"] == session_id
+
+    current_count = api.post(
+        f"/api/counting/sessions/{session_id}/counts",
+        json={
+            "count_mode": "CURRENT",
+            "idempotency_key": str(uuid.uuid4()),
+            "lines": [{"quantity": 30, "source": "CAMERA"}],
+        },
+    )
+    assert current_count.status_code == 201, current_count.text
+    assert current_count.json()["count_mode"] == "CURRENT"
 
     # Replaying the same idempotency key under another mode is not an identical retry.
     mode_conflict = api.post(
