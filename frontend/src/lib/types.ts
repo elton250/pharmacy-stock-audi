@@ -126,6 +126,8 @@ export interface CountingSessionOut {
   created_at: string
   updated_at: string
   total_counted_base_units?: string | null
+  total_new_base_units: string
+  total_current_base_units: string
   archived_at?: string | null
   archived_by?: number | null
   archived_by_username?: string | null
