@@ -1,7 +1,7 @@
 """Counting session and count event schemas."""
 from datetime import datetime
 from decimal import Decimal
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -22,6 +22,7 @@ class CountEventLineIn(BaseModel):
     package_config_id: Optional[int] = None  # None => base units
     quantity: Decimal = Field(default=Decimal("0"), ge=0)
     partial_units: Optional[Decimal] = Field(default=None, ge=0)  # cut/partial package
+    source: Literal["CAMERA", "BARCODE", "MANUAL"] = "MANUAL"
 
 
 class CountSubmitRequest(BaseModel):
@@ -39,6 +40,7 @@ class CountEventLineOut(BaseModel):
     partial_units: Optional[Decimal] = None
     base_units: Decimal
     is_partial_package: bool
+    source: str = "MANUAL"
 
     model_config = {"from_attributes": True}
 
