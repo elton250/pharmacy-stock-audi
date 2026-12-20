@@ -1,5 +1,5 @@
 """Stock receipts, medicine sales and operating expenses."""
-from datetime import datetime, timezone
+from datetime import datetime, timezone, time
 from decimal import Decimal
 from fastapi import APIRouter, Depends, Request, Query
 from sqlalchemy import select, func
@@ -10,9 +10,9 @@ from app.errors import ApiError
 from app.audit import log_action
 from app.models.medicines import Medicine
 from app.models.inventory import InventoryTransaction, TransactionType
-from app.models.finance import StockReceipt, MedicineSale, OperatingExpense
+from app.models.finance import StockReceipt, MedicineSale, OperatingExpense, DailyCashReconciliation
 from app.models.users import User
-from app.schemas.finance import ReceiptCreate, SaleCreate, ExpenseCreate
+from app.schemas.finance import ReceiptCreate, SaleCreate, ExpenseCreate, CashReconciliationCreate
 
 router=APIRouter(prefix="/api/finance",tags=["finance"])
 def _record(db, request, user, action, entity, row, data):
@@ -98,6 +98,74 @@ def daily_sales(
         }
         for row in rows
     ]
+
+
+@router.post("/cash-reconciliation", status_code=201)
+def create_cash_reconciliation(
+    p: CashReconciliationCreate,
+    request: Request,
+    db: DbSession = Depends(get_db),
+    user: User = Depends(require_permission("inventory:transact")),
+):
+    row = DailyCashReconciliation(
+        business_date=datetime.combine(p.business_date, time.min),
+        opening_cash=p.opening_cash,
+        cash_sales=p.cash_sales,
+        cash_expenses=p.cash_expenses,
+        other_cash_in=p.other_cash_in,
+        actual_cash=p.actual_cash,
+        notes=p.notes.strip() if p.notes else None,
+        recorded_by=user.id,
+    )
+    row.expected_cash = p.opening_cash + p.cash_sales + p.other_cash_in - p.cash_expenses
+    row.variance = p.actual_cash - row.expected_cash
+    db.add(row)
+    try:
+        db.flush()
+        _record(db, request, user, "cash.reconciled", "daily_cash_reconciliation", row, {
+            "business_date": p.business_date.isoformat(),
+            "expected_cash": str(row.expected_cash),
+            "actual_cash": str(row.actual_cash),
+            "variance": str(row.variance),
+        })
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return _cash_reconciliation_payload(row)
+
+
+def _cash_reconciliation_payload(row: DailyCashReconciliation):
+    expected = row.opening_cash + row.cash_sales + row.other_cash_in - row.cash_expenses
+    return {
+        "id": row.id,
+        "business_date": row.business_date.date().isoformat(),
+        "opening_cash": row.opening_cash,
+        "cash_sales": row.cash_sales,
+        "cash_expenses": row.cash_expenses,
+        "other_cash_in": row.other_cash_in,
+        "expected_cash": expected,
+        "actual_cash": row.actual_cash,
+        "variance": row.actual_cash - expected,
+        "notes": row.notes,
+        "recorded_by": row.recorded_by,
+    }
+
+
+@router.get("/cash-reconciliation")
+def list_cash_reconciliations(
+    start: datetime | None = None,
+    end: datetime | None = None,
+    db: DbSession = Depends(get_db),
+    user: User = Depends(require_permission("report:view")),
+):
+    query = select(DailyCashReconciliation)
+    if start:
+        query = query.where(DailyCashReconciliation.business_date >= start.replace(tzinfo=None))
+    if end:
+        query = query.where(DailyCashReconciliation.business_date < end.replace(tzinfo=None))
+    rows = db.execute(query.order_by(DailyCashReconciliation.business_date.desc()).limit(500)).scalars().all()
+    return [_cash_reconciliation_payload(row) for row in rows]
 
 
 @router.get("/receipts")
