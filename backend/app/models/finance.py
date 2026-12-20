@@ -37,3 +37,25 @@ class OperatingExpense(Base, TimestampMixin):
     amount: Mapped[Decimal] = mapped_column(Numeric(14,2), nullable=False)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     recorded_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"))
+
+
+class DailyCashReconciliation(Base, TimestampMixin):
+    """End-of-day cash count and reconciliation."""
+    __tablename__ = "daily_cash_reconciliations"
+    __table_args__ = (
+        CheckConstraint("opening_cash >= 0"),
+        CheckConstraint("cash_sales >= 0"),
+        CheckConstraint("cash_expenses >= 0"),
+        CheckConstraint("other_cash_in >= 0"),
+        CheckConstraint("actual_cash >= 0"),
+        Index("ix_cash_reconciliation_date", "business_date", unique=True),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    business_date: Mapped[datetime] = mapped_column(DateTime(timezone=False), nullable=False)
+    opening_cash: Mapped[Decimal] = mapped_column(Numeric(14,2), nullable=False)
+    cash_sales: Mapped[Decimal] = mapped_column(Numeric(14,2), nullable=False)
+    cash_expenses: Mapped[Decimal] = mapped_column(Numeric(14,2), nullable=False)
+    other_cash_in: Mapped[Decimal] = mapped_column(Numeric(14,2), nullable=False)
+    actual_cash: Mapped[Decimal] = mapped_column(Numeric(14,2), nullable=False)
+    notes: Mapped[Optional[str]] = mapped_column(String(500))
+    recorded_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"))
