@@ -13,6 +13,7 @@ export default function Finance({ mode }: { mode: Mode }) {
   const [packageId,setPackageId]=useState('')
   const [quantity,setQuantity]=useState('')
   const [price,setPrice]=useState('')
+  const [paymentMethod,setPaymentMethod]=useState<'CASH'|'LIPA_NAMBA'>('CASH')
   const [supplier,setSupplier]=useState('')
   const [reference,setReference]=useState('')
   const [category,setCategory]=useState('Transport')
@@ -60,7 +61,7 @@ export default function Finance({ mode }: { mode: Mode }) {
         if(!Number.isFinite(baseQuantity)||baseQuantity<=0)throw new Error('Enter a valid quantity')
         await api.post(mode==='stock-in'?'/api/finance/stock-in':'/api/finance/sales',{
           medicine_id:medicine.id,quantity:baseQuantity,
-          ...(mode==='stock-in'?{unit_cost:Number(price),supplier:supplier||null,reference_number:reference||null}:{unit_price:Number(price)}),
+          ...(mode==='stock-in'?{unit_cost:Number(price),supplier:supplier||null,reference_number:reference||null}:{unit_price:Number(price),payment_method:paymentMethod}),
           occurred_at
         })
       }
@@ -93,6 +94,7 @@ export default function Finance({ mode }: { mode: Mode }) {
     </Field>
     <div className="muted">Stock transaction quantity: <strong>{fmt(baseQuantity)} {medicine.base_unit}s</strong></div>
   </>}
+  {mode==='sales'&&<Field label="Payment method"><select value={paymentMethod} onChange={e=>setPaymentMethod(e.target.value as 'CASH'|'LIPA_NAMBA')}><option value="CASH">Cash</option><option value="LIPA_NAMBA">Lipa Namba</option></select></Field>}
   {mode==='stock-in'&&<><Field label="Supplier"><input value={supplier} onChange={e=>setSupplier(e.target.value)} maxLength={250}/></Field><Field label="Reference / invoice"><input value={reference} onChange={e=>setReference(e.target.value)} maxLength={120}/></Field></>}
   </>}
   <Field label={mode==='stock-in'?'Purchase cost per base unit (TZS)':mode==='sales'?'Selling price per base unit (TZS)':'Amount (TZS)'}><input type="number" min="0" step="0.01" value={price} onChange={e=>setPrice(e.target.value)} required/></Field>
