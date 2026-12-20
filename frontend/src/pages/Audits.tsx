@@ -290,6 +290,14 @@ function AuditDetail({
         )}
       </div>
 
+      <h2 className="mt">Audit-period sales summary</h2>
+      <p className="muted">Sales from after the previous completed audit through this audit date. Present Cash is before expenses.</p>
+      <div className="grid grid-3">
+        <div className="card"><div className="muted">Cash sales</div><strong>{fmt(audit.cash_sales)}</strong></div>
+        <div className="card"><div className="muted">Lipa Namba sales</div><strong>{fmt(audit.lipa_namba_sales)}</strong></div>
+        <div className="card"><div className="muted">Present Cash (total sales)</div><strong>{fmt(audit.present_cash)}</strong></div>
+      </div>
+      <p className="muted">Expenses in this period: {fmt(audit.period_expenses)}. Expenses are not deducted from Present Cash.</p>
       <h2 className="mt">Variance report</h2>
       <div className="table-wrap">
         <table>
