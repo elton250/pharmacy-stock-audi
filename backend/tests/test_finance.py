@@ -375,9 +375,7 @@ def test_daily_sales_summary_saves_and_updates_without_changing_inventory(admin_
     assert Decimal(str(updated.json()["total_sales"])) == Decimal("105000.00")
 
     # A financial day total is not an itemized sale and must never issue stock.
-    from app.models.inventory import InventoryTransaction
-    from sqlalchemy import select, func
-    after_count = admin_api.get("/api/inventory", params={"medicine_id": medicine["id"]})
+    after_count = admin_api.get("/api/inventory/transactions", params={"medicine_id": medicine["id"]})
     assert after_count.status_code == 200, after_count.text
     # Inventory API stock remains the same as before the daily summary.
     assert after_count.json()["total"] == before.json()["total"]
