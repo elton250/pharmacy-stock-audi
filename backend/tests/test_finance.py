@@ -407,3 +407,42 @@ def test_daily_summary_cash_is_used_for_cash_drawer_reconciliation(admin_api):
     result = close.json()
     assert Decimal(str(result["cash_sales"])) == Decimal("70000.00")
     assert Decimal(str(result["expected_cash"])) == Decimal("75000.00")
+
+
+
+def test_audit_present_cash_uses_daily_sales_summaries(admin_api, db):
+    previous = admin_api.post("/api/audits", json={"title": "Prior daily summary audit", "medicine_ids": []})
+    assert previous.status_code == 201, previous.text
+    previous_id = previous.json()["id"]
+    done = admin_api.post(f"/api/audits/{previous_id}/complete")
+    assert done.status_code == 200, done.text
+    previous_row = db.get(StockAudit, previous_id)
+    previous_row.completed_at = datetime(2026, 12, 18, 12, tzinfo=timezone.utc)
+    db.commit()
+
+    for day, cash, lipa in [
+        ("2026-12-19", "70000", "30000"),
+        ("2026-12-20", "50000", "20000"),
+    ]:
+        response = admin_api.put(
+            "/api/finance/daily-sales-summary",
+            json={"business_date": day, "cash_sales": cash, "lipa_namba_sales": lipa},
+        )
+        assert response.status_code == 200, response.text
+
+    current = admin_api.post("/api/audits", json={"title": "Daily summary audit", "medicine_ids": []})
+    assert current.status_code == 201, current.text
+    current_id = current.json()["id"]
+    done = admin_api.post(f"/api/audits/{current_id}/complete")
+    assert done.status_code == 200, done.text
+    current_row = db.get(StockAudit, current_id)
+    current_row.audit_date = date(2026, 12, 20)
+    current_row.completed_at = datetime(2026, 12, 20, 12, tzinfo=timezone.utc)
+    db.commit()
+
+    detail = admin_api.get(f"/api/audits/{current_id}")
+    assert detail.status_code == 200, detail.text
+    result = detail.json()
+    assert Decimal(str(result["cash_sales"])) == Decimal("120000.00")
+    assert Decimal(str(result["lipa_namba_sales"])) == Decimal("50000.00")
+    assert Decimal(str(result["present_cash"])) == Decimal("170000.00")
