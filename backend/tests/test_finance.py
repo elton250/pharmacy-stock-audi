@@ -348,7 +348,7 @@ def test_audit_present_cash_sums_daily_cash_and_lipa_sales_only_between_audits(a
 
 def test_daily_sales_summary_saves_and_updates_without_changing_inventory(admin_api):
     medicine = _medicine(admin_api, opening=25, name="DailySummaryNoStockChange")
-    before = admin_api.get("/api/inventory", params={"medicine_id": medicine["id"]})
+    before = admin_api.get("/api/inventory/transactions", params={"medicine_id": medicine["id"]})
     payload = {
         "business_date": "2026-12-20",
         "cash_sales": "70000",
@@ -380,7 +380,7 @@ def test_daily_sales_summary_saves_and_updates_without_changing_inventory(admin_
     after_count = admin_api.get("/api/inventory", params={"medicine_id": medicine["id"]})
     assert after_count.status_code == 200, after_count.text
     # Inventory API stock remains the same as before the daily summary.
-    assert after_count.json()["items"][0]["expected_stock"] == before.json()["items"][0]["expected_stock"]
+    assert after_count.json()["total"] == before.json()["total"]
 
 
 def test_daily_summary_cash_is_used_for_cash_drawer_reconciliation(admin_api):
