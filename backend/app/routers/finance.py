@@ -44,7 +44,7 @@ def sale(p:SaleCreate,request:Request,db:DbSession=Depends(get_db),user:User=Dep
 @router.post("/expenses",status_code=201)
 def expense(p:ExpenseCreate,request:Request,db:DbSession=Depends(get_db),user:User=Depends(require_permission("inventory:transact"))):
     e=OperatingExpense(category=p.category.strip(),description=p.description.strip(),amount=p.amount,payment_method=p.payment_method,occurred_at=p.occurred_at or utcnow(),recorded_by=user.id)
-    db.add(e); db.flush(); _record(db,request,user,"expense.recorded","operating_expense",e,{"category":e.category,"amount":str(e.amount)}); db.commit()
+    db.add(e); db.flush(); _record(db,request,user,"expense.recorded","operating_expense",e,{"category":e.category,"amount":str(e.amount),"payment_method":e.payment_method}); db.commit()
     return {"id":e.id,"category":e.category,"description":e.description,"amount":e.amount,"payment_method":e.payment_method,"occurred_at":e.occurred_at}
 
 @router.get("/summary")
@@ -246,6 +246,6 @@ def list_expenses(
     rows = db.execute(q.order_by(OperatingExpense.occurred_at.desc(), OperatingExpense.id.desc()).limit(500)).scalars().all()
     return [
         {"id": r.id, "category": r.category, "description": r.description,
-         "amount": r.amount, "occurred_at": r.occurred_at}
+         "amount": r.amount, "payment_method": r.payment_method, "occurred_at": r.occurred_at}
         for r in rows
     ]
