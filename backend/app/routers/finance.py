@@ -14,9 +14,9 @@ from app.errors import ApiError
 from app.audit import log_action
 from app.models.medicines import Medicine
 from app.models.inventory import InventoryTransaction, TransactionType
-from app.models.finance import StockReceipt, MedicineSale, OperatingExpense, DailyCashReconciliation
+from app.models.finance import StockReceipt, MedicineSale, OperatingExpense, DailyCashReconciliation, DailySalesSummary
 from app.models.users import User
-from app.schemas.finance import ReceiptCreate, SaleCreate, ExpenseCreate, CashReconciliationCreate
+from app.schemas.finance import ReceiptCreate, SaleCreate, ExpenseCreate, CashReconciliationCreate, DailySalesSummaryUpsert
 
 router=APIRouter(prefix="/api/finance",tags=["finance"])
 def _record(db, request, user, action, entity, row, data):
@@ -107,6 +107,86 @@ def daily_sales(
         }
         for row in rows
     ]
+
+
+@router.get("/daily-sales-summary")
+def get_daily_sales_summary(
+    business_date: date,
+    db: DbSession = Depends(get_db),
+    user: User = Depends(require_permission("report:view")),
+):
+    row = db.execute(
+        select(DailySalesSummary).where(DailySalesSummary.business_date == business_date)
+    ).scalar_one_or_none()
+    if row is None:
+        return None
+    return {
+        "id": row.id,
+        "business_date": row.business_date.isoformat(),
+        "cash_sales": row.cash_sales,
+        "lipa_namba_sales": row.lipa_namba_sales,
+        "total_sales": row.total_sales,
+        "notes": row.notes,
+        "recorded_by": row.recorded_by,
+        "updated_at": row.updated_at,
+    }
+
+
+@router.put("/daily-sales-summary")
+def upsert_daily_sales_summary(
+    p: DailySalesSummaryUpsert,
+    request: Request,
+    db: DbSession = Depends(get_db),
+    user: User = Depends(require_permission("inventory:transact")),
+):
+    row = db.execute(
+        select(DailySalesSummary)
+        .where(DailySalesSummary.business_date == p.business_date)
+        .with_for_update()
+    ).scalar_one_or_none()
+    created = row is None
+    if row is None:
+        row = DailySalesSummary(
+            business_date=p.business_date,
+            cash_sales=p.cash_sales,
+            lipa_namba_sales=p.lipa_namba_sales,
+            notes=p.notes.strip() if p.notes else None,
+            recorded_by=user.id,
+        )
+        db.add(row)
+    else:
+        row.cash_sales = p.cash_sales
+        row.lipa_namba_sales = p.lipa_namba_sales
+        row.notes = p.notes.strip() if p.notes else None
+        row.recorded_by = user.id
+    try:
+        db.flush()
+        _record(
+            db, request, user,
+            "daily_sales.created" if created else "daily_sales.updated",
+            "daily_sales_summary", row,
+            {
+                "business_date": row.business_date.isoformat(),
+                "cash_sales": str(row.cash_sales),
+                "lipa_namba_sales": str(row.lipa_namba_sales),
+                "total_sales": str(row.total_sales),
+            },
+        )
+        db.commit()
+        db.refresh(row)
+    except IntegrityError:
+        db.rollback()
+        raise ApiError(409, "Daily sales summary already saved; reload and update it", "daily_sales_conflict")
+    return {
+        "id": row.id,
+        "business_date": row.business_date.isoformat(),
+        "cash_sales": row.cash_sales,
+        "lipa_namba_sales": row.lipa_namba_sales,
+        "total_sales": row.total_sales,
+        "notes": row.notes,
+        "recorded_by": row.recorded_by,
+        "updated_at": row.updated_at,
+    }
 
 
 @router.post("/cash-reconciliation", status_code=201)
