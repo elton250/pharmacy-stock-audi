@@ -52,6 +52,10 @@ class StockAuditOut(BaseModel):
     completed_at: Optional[datetime] = None
     created_at: datetime
     items: list[StockAuditItemOut] = []
+    present_cash: Decimal = Decimal("0")
+    cash_sales: Decimal = Decimal("0")
+    lipa_namba_sales: Decimal = Decimal("0")
+    period_expenses: Decimal = Decimal("0")
 
     model_config = {"from_attributes": True}
 
