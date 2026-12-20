@@ -34,3 +34,10 @@ class CashReconciliationCreate(BaseModel):
     other_cash_in: Decimal = Field(default=0, ge=0, le=1_000_000_000)
     actual_cash: Decimal = Field(ge=0, le=1_000_000_000)
     notes: str | None = Field(default=None, max_length=500)
+
+
+class DailySalesSummaryUpsert(BaseModel):
+    business_date: Date
+    cash_sales: Decimal = Field(ge=0, le=1_000_000_000)
+    lipa_namba_sales: Decimal = Field(ge=0, le=1_000_000_000)
+    notes: str | None = Field(default=None, max_length=500)
