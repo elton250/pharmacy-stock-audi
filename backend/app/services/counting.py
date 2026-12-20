@@ -128,7 +128,8 @@ def physical_stock_from_completed_counts(
         return None
     total = db.execute(
         select(func.coalesce(func.sum(CountEvent.total_base_units), 0)).where(
-            CountEvent.session_id == session_row.id
+            CountEvent.session_id == session_row.id,
+            CountEvent.count_mode == "CURRENT",
         )
     ).scalar_one()
     return Decimal(total)
