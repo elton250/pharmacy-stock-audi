@@ -52,7 +52,10 @@ def _audit_out(db: DbSession, row: StockAudit) -> StockAuditOut:
     # Sum recorded sales from after the previous completed audit through this audit date.
     from app.config import get_settings
     local_tz = ZoneInfo(get_settings().local_timezone)
-    period_end = row.completed_at or datetime.combine(
+    # The audit period includes the whole audit date, even when the audit is
+    # completed before the business day ends. Do not truncate same-day sales
+    # or expenses at the exact completion timestamp.
+    period_end = datetime.combine(
         row.audit_date + timedelta(days=1), time.min, tzinfo=local_tz
     )
     previous_completed = db.execute(
