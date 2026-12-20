@@ -380,6 +380,16 @@ def export_finance_report(
     for sale_row, medicine_name in db.execute(sales_query.order_by(MedicineSale.occurred_at)).all():
         sales_sheet.append([sale_row.occurred_at.replace(tzinfo=None), medicine_name, float(sale_row.quantity), float(sale_row.unit_price), float(sale_row.quantity * sale_row.unit_price), sale_row.payment_method])
 
+    daily_sheet = workbook.create_sheet("Daily Sales Summary")
+    daily_sheet.append(["Business date", "Cash sales (TZS)", "Lipa Namba sales (TZS)", "Total sales (TZS)", "Notes"])
+    daily_query = select(DailySalesSummary)
+    if start:
+        daily_query = daily_query.where(DailySalesSummary.business_date >= start.date())
+    if end:
+        daily_query = daily_query.where(DailySalesSummary.business_date < end.date())
+    for daily_row in db.execute(daily_query.order_by(DailySalesSummary.business_date)).scalars():
+        daily_sheet.append([daily_row.business_date, float(daily_row.cash_sales), float(daily_row.lipa_namba_sales), float(daily_row.total_sales), daily_row.notes])
+
     expense_sheet = workbook.create_sheet("Expenses")
     expense_sheet.append(["Date", "Category", "Description", "Amount (TZS)", "Payment method"])
     expense_query = select(OperatingExpense)
