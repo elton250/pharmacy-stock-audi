@@ -1,10 +1,13 @@
 """Stock receipts, medicine sales and operating expenses."""
 from datetime import datetime, timezone
 from decimal import Decimal
+from io import BytesIO
 from fastapi import APIRouter, Depends, Request, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select, func, case
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
+from openpyxl import Workbook
 from app.database import get_db, utcnow
 from app.deps import require_permission
 from app.errors import ApiError
@@ -249,3 +252,73 @@ def list_expenses(
          "amount": r.amount, "payment_method": r.payment_method, "occurred_at": r.occurred_at}
         for r in rows
     ]
+
+
+@router.get("/export.xlsx")
+def export_finance_report(
+    start: datetime | None = None,
+    end: datetime | None = None,
+    db: DbSession = Depends(get_db),
+    user: User = Depends(require_permission("report:view")),
+):
+    """Download a workbook containing the selected period's finance ledgers."""
+    workbook = Workbook()
+    sales_sheet = workbook.active
+    sales_sheet.title = "Sales"
+    sales_sheet.append(["Date", "Medicine", "Quantity", "Unit price (TZS)", "Revenue (TZS)", "Payment method"])
+    sales_query = select(MedicineSale, Medicine.name).join(Medicine, Medicine.id == MedicineSale.medicine_id)
+    if start:
+        sales_query = sales_query.where(MedicineSale.occurred_at >= start)
+    if end:
+        sales_query = sales_query.where(MedicineSale.occurred_at < end)
+    for sale_row, medicine_name in db.execute(sales_query.order_by(MedicineSale.occurred_at)).all():
+        sales_sheet.append([sale_row.occurred_at.replace(tzinfo=None), medicine_name, float(sale_row.quantity), float(sale_row.unit_price), float(sale_row.quantity * sale_row.unit_price), sale_row.payment_method])
+
+    expense_sheet = workbook.create_sheet("Expenses")
+    expense_sheet.append(["Date", "Category", "Description", "Amount (TZS)", "Payment method"])
+    expense_query = select(OperatingExpense)
+    if start:
+        expense_query = expense_query.where(OperatingExpense.occurred_at >= start)
+    if end:
+        expense_query = expense_query.where(OperatingExpense.occurred_at < end)
+    for expense_row in db.execute(expense_query.order_by(OperatingExpense.occurred_at)).scalars():
+        expense_sheet.append([expense_row.occurred_at.replace(tzinfo=None), expense_row.category, expense_row.description, float(expense_row.amount), expense_row.payment_method])
+
+    receipts_sheet = workbook.create_sheet("Stock In")
+    receipts_sheet.append(["Date", "Medicine", "Quantity", "Unit cost (TZS)", "Total cost (TZS)", "Supplier", "Reference"])
+    receipt_query = select(StockReceipt, Medicine.name).join(Medicine, Medicine.id == StockReceipt.medicine_id)
+    if start:
+        receipt_query = receipt_query.where(StockReceipt.occurred_at >= start)
+    if end:
+        receipt_query = receipt_query.where(StockReceipt.occurred_at < end)
+    for receipt_row, medicine_name in db.execute(receipt_query.order_by(StockReceipt.occurred_at)).all():
+        receipts_sheet.append([receipt_row.occurred_at.replace(tzinfo=None), medicine_name, float(receipt_row.quantity), float(receipt_row.unit_cost), float(receipt_row.quantity * receipt_row.unit_cost), receipt_row.supplier, receipt_row.reference_number])
+
+    cash_sheet = workbook.create_sheet("Cash Reconciliation")
+    cash_sheet.append(["Business date", "Opening cash", "Cash sales", "Cash expenses", "Other cash in", "Expected cash", "Actual cash", "Variance", "Notes"])
+    cash_query = select(DailyCashReconciliation)
+    if start:
+        cash_query = cash_query.where(DailyCashReconciliation.business_date >= start.date())
+    if end:
+        cash_query = cash_query.where(DailyCashReconciliation.business_date < end.date())
+    for cash_row in db.execute(cash_query.order_by(DailyCashReconciliation.business_date)).scalars():
+        payload = _cash_reconciliation_payload(cash_row)
+        cash_sheet.append([cash_row.business_date, float(cash_row.opening_cash), float(cash_row.cash_sales), float(cash_row.cash_expenses), float(cash_row.other_cash_in), float(payload["expected_cash"]), float(cash_row.actual_cash), float(payload["variance"]), cash_row.notes])
+
+    for sheet in workbook.worksheets:
+        sheet.freeze_panes = "A2"
+        sheet.auto_filter.ref = sheet.dimensions
+        for column in sheet.columns:
+            letter = column[0].column_letter
+            width = min(max(max(len(str(cell.value or "")) for cell in column) + 2, 12), 36)
+            sheet.column_dimensions[letter].width = width
+
+    output = BytesIO()
+    workbook.save(output)
+    output.seek(0)
+    filename = f"pharmacy-finance-{start.date().isoformat() if start else 'all'}-{end.date().isoformat() if end else 'all'}.xlsx"
+    return StreamingResponse(
+        output,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
