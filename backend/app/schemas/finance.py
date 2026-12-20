@@ -19,3 +19,15 @@ class ExpenseCreate(BaseModel):
     description:str=Field(min_length=1,max_length=500)
     amount:Decimal=Field(ge=0,le=1_000_000_000)
     occurred_at:datetime|None=None
+
+
+from datetime import date as Date
+
+class CashReconciliationCreate(BaseModel):
+    business_date: Date
+    opening_cash: Decimal = Field(ge=0, le=1_000_000_000)
+    cash_sales: Decimal = Field(ge=0, le=1_000_000_000)
+    cash_expenses: Decimal = Field(ge=0, le=1_000_000_000)
+    other_cash_in: Decimal = Field(default=0, ge=0, le=1_000_000_000)
+    actual_cash: Decimal = Field(ge=0, le=1_000_000_000)
+    notes: str | None = Field(default=None, max_length=500)
