@@ -19,6 +19,7 @@ interface Props {
   onPicked?: (candidate: VisionCandidate, source: 'capture' | 'manual') => void
   activeMedicine?: { id: number; name: string }
   onBlisterCountAccepted?: (count: number) => void
+  onBarcodeScanned?: (barcode: string) => void
 }
 
 const MATCH_LABEL: Record<VisionCandidate['match_type'], string> = {
@@ -35,7 +36,7 @@ const MATCH_LABEL: Record<VisionCandidate['match_type'], string> = {
  * or written to stock automatically. The manual entry below stays available
  * in every situation (no camera, no OCR engine, unreadable picture).
  */
-export default function CameraCapture({ onPicked, activeMedicine, onBlisterCountAccepted }: Props) {
+export default function CameraCapture({ onPicked, activeMedicine, onBlisterCountAccepted, onBarcodeScanned }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
   // Guard async actions synchronously: disabled buttons alone do not stop two
@@ -52,6 +53,7 @@ export default function CameraCapture({ onPicked, activeMedicine, onBlisterCount
   const [ocrText, setOcrText] = useState('')
   const [manualText, setManualText] = useState('')
   const [blisterCount, setBlisterCount] = useState<BlisterCountProposal | null>(null)
+  const [barcodeNotice, setBarcodeNotice] = useState<string | null>(null)
 
   const stopTracks = useCallback(() => {
     streamRef.current?.getTracks().forEach((track) => track.stop())
@@ -138,6 +140,38 @@ export default function CameraCapture({ onPicked, activeMedicine, onBlisterCount
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'The picture could not be processed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const scanBarcodeFromCamera = async () => {
+    const video = videoRef.current
+    if (!video || !onBarcodeScanned) return
+    const BarcodeDetectorApi = (window as Window & {
+      BarcodeDetector?: new (options?: { formats?: string[] }) => {
+        detect: (source: CanvasImageSource) => Promise<Array<{ rawValue: string }>>
+      }
+    }).BarcodeDetector
+    if (!BarcodeDetectorApi) {
+      setError('Barcode reading by camera is not supported in this browser. Use a USB/Bluetooth barcode scanner or the barcode input field.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    setBarcodeNotice(null)
+    try {
+      const detector = new BarcodeDetectorApi({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code'] })
+      const codes = await detector.detect(video)
+      const value = codes[0]?.rawValue?.trim()
+      if (!value) {
+        setBarcodeNotice('No barcode detected. Bring the label closer, improve lighting, and try again.')
+        return
+      }
+      onBarcodeScanned(value)
+      setBarcodeNotice('Barcode detected: ' + value)
+    } catch {
+      setError('Could not read the barcode from this camera frame. Try again or use a USB/Bluetooth scanner.')
     } finally {
       setBusy(false)
     }
@@ -246,12 +280,14 @@ export default function CameraCapture({ onPicked, activeMedicine, onBlisterCount
           </Field>
         )}
         <video ref={videoRef} className="camera-preview" muted playsInline data-testid="camera-preview" />
+        {barcodeNotice && <Alert kind="info">{barcodeNotice}</Alert>}
         <div className="btn-row mt">
           {cameraOn ? (
             <>
               <button className="btn" onClick={() => void captureFrame()} disabled={busy}>
                 {busy ? 'Reading picture…' : 'Capture frame'}
               </button>
+              {onBarcodeScanned && <button className="btn btn-ghost" onClick={() => void scanBarcodeFromCamera()} disabled={busy}>Read barcode</button>}
               <button className="btn btn-ghost" onClick={stopCamera} disabled={busy}>
                 Stop camera
               </button>
