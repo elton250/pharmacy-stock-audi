@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 from fastapi import APIRouter, Depends, Request, Query
-from sqlalchemy import select, func
+from sqlalchemy import select, func, case
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 from app.database import get_db, utcnow
@@ -36,10 +36,10 @@ def sale(p:SaleCreate,request:Request,db:DbSession=Depends(get_db),user:User=Dep
     q=db.execute(select(func.coalesce(func.sum(InventoryTransaction.quantity * __import__('sqlalchemy').case((InventoryTransaction.transaction_type.in_([TransactionType.OPENING.value,TransactionType.RECEIVED.value,TransactionType.RETURN_IN.value,TransactionType.ADJUSTMENT_POSITIVE.value]),1),else_=-1)),0)).where(InventoryTransaction.medicine_id==m.id)).scalar_one()
     if Decimal(str(q)) < p.quantity: raise ApiError(409,"Insufficient stock for this sale","insufficient_stock")
     at=p.occurred_at or utcnow()
-    s=MedicineSale(medicine_id=m.id,quantity=p.quantity,unit_price=p.unit_price,occurred_at=at,recorded_by=user.id)
+    s=MedicineSale(medicine_id=m.id,quantity=p.quantity,unit_price=p.unit_price,payment_method=p.payment_method,occurred_at=at,recorded_by=user.id)
     t=InventoryTransaction(medicine_id=m.id,transaction_type=TransactionType.ISSUED.value,quantity=p.quantity,occurred_at=at,recorded_by=user.id,notes=f"Sale at unit price {p.unit_price}")
-    db.add_all([s,t]); db.flush(); _record(db,request,user,"medicine.sold","medicine_sale",s,{"medicine_id":m.id,"quantity":str(p.quantity),"unit_price":str(p.unit_price)}); db.commit()
-    return {"id":s.id,"medicine":m.name,"quantity":s.quantity,"unit_price":s.unit_price,"revenue":s.quantity*s.unit_price,"occurred_at":s.occurred_at}
+    db.add_all([s,t]); db.flush(); _record(db,request,user,"medicine.sold","medicine_sale",s,{"medicine_id":m.id,"quantity":str(p.quantity),"unit_price":str(p.unit_price),"payment_method":p.payment_method}); db.commit()
+    return {"id":s.id,"medicine":m.name,"quantity":s.quantity,"unit_price":s.unit_price,"revenue":s.quantity*s.unit_price,"payment_method":s.payment_method,"occurred_at":s.occurred_at}
 
 @router.post("/expenses",status_code=201)
 def expense(p:ExpenseCreate,request:Request,db:DbSession=Depends(get_db),user:User=Depends(require_permission("inventory:transact"))):
@@ -77,11 +77,14 @@ def daily_sales(
     from app.config import get_settings
 
     local_day = func.date(func.timezone(get_settings().local_timezone, MedicineSale.occurred_at))
+    sale_total = MedicineSale.quantity * MedicineSale.unit_price
     query = select(
         local_day.label("sale_date"),
         func.count(MedicineSale.id).label("transactions"),
         func.coalesce(func.sum(MedicineSale.quantity), 0).label("units_sold"),
-        func.coalesce(func.sum(MedicineSale.quantity * MedicineSale.unit_price), 0).label("revenue"),
+        func.coalesce(func.sum(sale_total), 0).label("revenue"),
+        func.coalesce(func.sum(case((MedicineSale.payment_method == "CASH", sale_total), else_=0)), 0).label("cash_revenue"),
+        func.coalesce(func.sum(case((MedicineSale.payment_method == "LIPA_NAMBA", sale_total), else_=0)), 0).label("lipa_namba_revenue"),
     )
     if start:
         query = query.where(MedicineSale.occurred_at >= start)
@@ -96,6 +99,8 @@ def daily_sales(
             "transactions": row.transactions,
             "units_sold": row.units_sold,
             "revenue": row.revenue,
+            "cash_revenue": row.cash_revenue,
+            "lipa_namba_revenue": row.lipa_namba_revenue,
         }
         for row in rows
     ]
@@ -108,10 +113,19 @@ def create_cash_reconciliation(
     db: DbSession = Depends(get_db),
     user: User = Depends(require_permission("inventory:transact")),
 ):
+    if p.cash_sales is None:
+        from app.config import get_settings
+        local_day = func.date(func.timezone(get_settings().local_timezone, MedicineSale.occurred_at))
+        cash_sales = db.execute(
+            select(func.coalesce(func.sum(MedicineSale.quantity * MedicineSale.unit_price), 0))
+            .where(local_day == p.business_date, MedicineSale.payment_method == "CASH")
+        ).scalar_one()
+    else:
+        cash_sales = p.cash_sales
     row = DailyCashReconciliation(
         business_date=p.business_date,
         opening_cash=p.opening_cash,
-        cash_sales=p.cash_sales,
+        cash_sales=cash_sales,
         cash_expenses=p.cash_expenses,
         other_cash_in=p.other_cash_in,
         actual_cash=p.actual_cash,
@@ -216,7 +230,7 @@ def list_sales(
     return [
         {"id": r.id, "medicine_id": r.medicine_id, "medicine_name": name,
          "quantity": r.quantity, "unit_price": r.unit_price,
-         "revenue": r.quantity * r.unit_price, "occurred_at": r.occurred_at}
+         "revenue": r.quantity * r.unit_price, "payment_method": r.payment_method, "occurred_at": r.occurred_at}
         for r, name in rows
     ]
 
