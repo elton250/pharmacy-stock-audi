@@ -17,7 +17,7 @@ from app.models.audits import StockAudit, StockAuditItem, StockAuditStatus, Vari
 from app.models.counting import CountingSession, SessionStatus
 from app.models.inventory import SIGN, InventoryTransaction, TransactionType
 from app.models.medicines import Medicine
-from app.models.finance import MedicineSale, OperatingExpense
+from app.models.finance import MedicineSale, OperatingExpense, DailySalesSummary
 from app.models.users import User
 from app.schemas.audits import AuditItemAdd, StockAuditCreate, StockAuditItemOut, StockAuditOut
 from app.schemas.common import Page
@@ -70,21 +70,35 @@ def _audit_out(db: DbSession, row: StockAudit) -> StockAuditOut:
         .limit(1)
     ).scalar_one_or_none()
     sale_total = MedicineSale.quantity * MedicineSale.unit_price
+    local_sale_day = func.date(func.timezone(get_settings().local_timezone, MedicineSale.occurred_at))
+    # If a day has a daily summary, prefer that record and ignore itemized rows
+    # for that same date so reports never double-count sales.
+    has_daily_summary = select(DailySalesSummary.id).where(
+        DailySalesSummary.business_date == local_sale_day
+    ).exists()
     sales_query = select(
         func.coalesce(func.sum(sale_total), 0),
         func.coalesce(func.sum(case((MedicineSale.payment_method == "CASH", sale_total), else_=0)), 0),
         func.coalesce(func.sum(case((MedicineSale.payment_method == "LIPA_NAMBA", sale_total), else_=0)), 0),
-    ).where(MedicineSale.occurred_at < period_end)
+    ).where(MedicineSale.occurred_at < period_end, ~has_daily_summary)
+    summary_query = select(
+        func.coalesce(func.sum(DailySalesSummary.cash_sales), 0),
+        func.coalesce(func.sum(DailySalesSummary.lipa_namba_sales), 0),
+    ).where(DailySalesSummary.business_date < row.audit_date + timedelta(days=1))
     expense_query = select(func.coalesce(func.sum(OperatingExpense.amount), 0)).where(
         OperatingExpense.occurred_at < period_end
     )
     if previous_completed is not None:
         sales_query = sales_query.where(MedicineSale.occurred_at > previous_completed)
+        summary_query = summary_query.where(
+            DailySalesSummary.business_date > previous_completed.astimezone(local_tz).date()
+        )
         expense_query = expense_query.where(OperatingExpense.occurred_at > previous_completed)
     sales_row = db.execute(sales_query).one()
-    out.present_cash = Decimal(str(sales_row[0]))
-    out.cash_sales = Decimal(str(sales_row[1]))
-    out.lipa_namba_sales = Decimal(str(sales_row[2]))
+    summary_row = db.execute(summary_query).one()
+    out.cash_sales = Decimal(str(sales_row[1])) + Decimal(str(summary_row[0]))
+    out.lipa_namba_sales = Decimal(str(sales_row[2])) + Decimal(str(summary_row[1]))
+    out.present_cash = out.cash_sales + out.lipa_namba_sales
     out.period_expenses = Decimal(str(db.execute(expense_query).scalar_one()))
     if row.initiated_by:
         u = db.get(User, row.initiated_by)
