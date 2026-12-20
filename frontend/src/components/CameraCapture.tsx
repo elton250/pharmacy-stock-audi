@@ -144,7 +144,7 @@ export default function CameraCapture({ onPicked, activeMedicine, onBlisterCount
   const acceptBlisterCount = async () => {
     if (!captureId || !activeMedicine || !onBlisterCountAccepted || !blisterCount || actionLockRef.current) return
     const match = candidates.find((candidate) => candidate.medicine_id === activeMedicine.id)
-    if (!match) { setError('Medicine mismatch. Nothing was added.'); return }
+    if (candidates.length > 0 && !match) { setError('Medicine mismatch. Nothing was added.'); return }
     if (blisterCount.visible_tablet_count === null || blisterCount.uncertain || blisterCount.confidence < 0.75) {
       setError('AI confidence is too low. Retake the picture or flag it for review.'); return
     }
@@ -239,7 +239,7 @@ export default function CameraCapture({ onPicked, activeMedicine, onBlisterCount
       {captureId && (
         <div className="card">
           <h2>Blister tablet count</h2>
-          <p className="muted">For strips or blisters, including partly emptied ones. The captured image is sent to the configured AI provider.</p>
+          <p className="muted">Put all cut blister pieces of the active medicine into the tray together. Never mix different medicines. Spread pieces apart so tablets are visible. AI counts visible tablets across the whole tray; it will not guess hidden or covered tablets. The captured image is sent to the configured AI provider.</p>
           <button className="btn" onClick={() => void countBlister()} disabled={busy}>
             {busy ? 'Analyzing blister…' : 'Count visible tablets'}
           </button>
@@ -251,7 +251,7 @@ export default function CameraCapture({ onPicked, activeMedicine, onBlisterCount
               {blisterCount.notes && <p>{blisterCount.notes}</p>}
               {blisterCount.uncertain && <Alert kind="warning">The AI is uncertain. Retake or review the image before accepting any count.</Alert>}
               <Alert kind="info">This is only a proposal. It has not been added to an audit or stock; human confirmation is required.</Alert>
-              {activeMedicine && onBlisterCountAccepted && (candidates.some((candidate) => candidate.medicine_id === activeMedicine.id) ? <div className="mt"><Alert kind="success">Medicine matches the active count: <strong>{activeMedicine.name}</strong>.</Alert><button className="btn" onClick={() => void acceptBlisterCount()} disabled={busy || blisterCount.visible_tablet_count === null || blisterCount.uncertain || blisterCount.confidence < 0.75}>Confirm medicine and add {blisterCount.visible_tablet_count ?? '—'} tablets</button></div> : <Alert kind="warning">Medicine mismatch or no reliable match for {activeMedicine.name}. Nothing was added.</Alert>)}
+              {activeMedicine && onBlisterCountAccepted && ((candidates.length === 0 || candidates.some((candidate) => candidate.medicine_id === activeMedicine.id)) ? <div className="mt"><Alert kind="success">{candidates.length === 0 ? <>Confirm that every blister piece in the tray is <strong>{activeMedicine.name}</strong>.</> : <>Medicine matches the active count: <strong>{activeMedicine.name}</strong>.</>}</Alert><button className="btn" onClick={() => void acceptBlisterCount()} disabled={busy || blisterCount.visible_tablet_count === null || blisterCount.uncertain || blisterCount.confidence < 0.75}>Confirm medicine and add {blisterCount.visible_tablet_count ?? '—'} tablets</button></div> : <Alert kind="warning">Medicine mismatch or no reliable match for {activeMedicine.name}. Nothing was added.</Alert>)}
             </div>
           )}
         </div>
