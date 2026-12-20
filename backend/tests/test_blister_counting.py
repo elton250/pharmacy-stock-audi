@@ -159,3 +159,19 @@ def test_count_blister_normalizes_valid_response_without_coercion():
     assert result["visible_tablet_count"] == 9
     assert result["uncertain"] is False
     assert result["requires_human_confirmation"] is True
+
+
+def test_count_blister_rejects_oversized_provider_response(monkeypatch, tmp_path):
+    image = tmp_path / "blister.jpg"
+    image.write_bytes(b"test-image")
+    monkeypatch.setattr(blister_counting, "get_settings", lambda: _settings())
+
+    response = Mock()
+    response.__enter__ = Mock(return_value=response)
+    response.__exit__ = Mock(return_value=False)
+    response.read.return_value = b"x" * (blister_counting.MAX_PROVIDER_RESPONSE_BYTES + 1)
+    monkeypatch.setattr(blister_counting.urllib.request, "urlopen", Mock(return_value=response))
+
+    with pytest.raises(ApiError) as error:
+        blister_counting.count_blister_tablets(str(image), "image/jpeg")
+    assert error.value.code == "vision_ai_invalid_response"
