@@ -85,6 +85,7 @@ export interface CountEventLineOut {
   partial_units?: string | null
   base_units: string
   is_partial_package: boolean
+  source: 'CAMERA' | 'BARCODE' | 'MANUAL'
 }
 
 export interface CountEventOut {
