@@ -95,6 +95,7 @@ export interface CountEventOut {
   operator_id: number
   operator_username?: string | null
   total_base_units: string
+  count_mode: "NEW" | "CURRENT"
   idempotency_key: string
   notes?: string | null
   created_at: string
