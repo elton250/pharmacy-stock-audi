@@ -199,3 +199,51 @@ def test_audit_item_without_a_completed_count_stays_uncounted(api):
     row = report["items"][0]
     assert row["physical_stock"] is None
     assert row["classification"] == "UNCOUNTED"
+
+
+def test_sage_audit_uses_previous_physical_baseline_and_new_receipts(api):
+    shortage, _, _ = _bootstrap(api)
+    api.post("/api/auth/logout")
+    login(api, "pharma1", "pharmapass123")
+    first = api.post(
+        "/api/audits",
+        json={"title": "First baseline audit", "medicine_ids": [shortage["id"]]},
+    )
+    assert first.status_code == 201, first.text
+    first_id = first.json()["id"]
+
+    api.post("/api/auth/logout")
+    login(api, "counter1", "counterpass123")
+    _count_and_complete(api, shortage, 115, audit_id=first_id)
+
+    api.post("/api/auth/logout")
+    login(api, "pharma1", "pharmapass123")
+    completed = api.post(f"/api/audits/{first_id}/complete")
+    assert completed.status_code == 200, completed.text
+
+    received = api.post(
+        "/api/inventory/transactions",
+        json={"medicine_id": shortage["id"], "transaction_type": "RECEIVED", "quantity": 20},
+    )
+    assert received.status_code == 201, received.text
+    second = api.post(
+        "/api/audits",
+        json={"title": "Second Sage audit", "medicine_ids": [shortage["id"]]},
+    )
+    assert second.status_code == 201, second.text
+    second_id = second.json()["id"]
+
+    api.post("/api/auth/logout")
+    login(api, "counter1", "counterpass123")
+    _count_and_complete(api, shortage, 110, audit_id=second_id)
+
+    api.post("/api/auth/logout")
+    login(api, "pharma1", "pharmapass123")
+    detail = api.get(f"/api/audits/{second_id}")
+    assert detail.status_code == 200, detail.text
+    item = detail.json()["items"][0]
+    assert Decimal(item["old_items"]) == Decimal("115")
+    assert Decimal(item["new_items"]) == Decimal("20")
+    assert Decimal(item["total_items"]) == Decimal("135")
+    assert Decimal(item["physical_stock"]) == Decimal("110")
+    assert Decimal(item["sold_items"]) == Decimal("25")
