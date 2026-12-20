@@ -337,7 +337,7 @@ def submit_count(
         )
         stored_lines = sorted(
             [
-                (line.package_config_id, line.quantity, line.partial_units)
+                (line.package_config_id, line.quantity, line.partial_units, line.source)
                 for line in existing.lines
             ],
             key=line_sort_key,
