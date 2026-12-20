@@ -86,6 +86,8 @@ class CountingSessionOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     total_counted_base_units: Optional[Decimal] = None
+    total_new_base_units: Decimal = Decimal("0")
+    total_current_base_units: Decimal = Decimal("0")
     archived_at: Optional[datetime] = None
     archived_by: Optional[int] = None
     archived_by_username: Optional[str] = None
