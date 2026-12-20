@@ -15,7 +15,7 @@ type FinanceSummary = {
 }
 type Receipt = { id:number; medicine_name:string; quantity:number; unit_cost:number; purchase_total:number; supplier:string|null; reference_number:string|null; occurred_at:string }
 type Sale = { id:number; medicine_name:string; quantity:number; unit_price:number; revenue:number; occurred_at:string }
-type Expense = { id:number; category:string; description:string; amount:number; occurred_at:string }
+type Expense = { id:number; category:string; description:string; amount:number; occurred_at:string }\ntype DailySale = { date:string; transactions:number; units_sold:number; revenue:number }
 
 export default function Reports() {
   const [tab, setTab] = useState<'variance' | 'levels' | 'finance'>('variance')
@@ -28,20 +28,20 @@ export default function Reports() {
   const [summary,setSummary]=useState<FinanceSummary|null>(null)
   const [receipts,setReceipts]=useState<Receipt[]>([])
   const [sales,setSales]=useState<Sale[]>([])
-  const [expenses,setExpenses]=useState<Expense[]>([])
+  const [expenses,setExpenses]=useState<Expense[]>([])\n  const [dailySales,setDailySales]=useState<DailySale[]>([])
 
   const load = useCallback(async () => {
     setLoading(true); setError(null)
     try {
       if (tab === 'finance') {
         const start = new Date(month+'-01T00:00:00').toISOString()
-        const [sum,rec,sale,exp] = await Promise.all([
+        const [sum,rec,sale,exp,daily] = await Promise.all([
           api.get<FinanceSummary>(`/api/finance/summary?start=${encodeURIComponent(start)}&end=${encodeURIComponent(new Date(new Date(month+'-01T00:00:00').setMonth(new Date(month+'-01T00:00:00').getMonth()+1)).toISOString())}`),
           api.get<Receipt[]>(`/api/finance/receipts?start=${encodeURIComponent(start)}&end=${encodeURIComponent(new Date(new Date(month+'-01T00:00:00').setMonth(new Date(month+'-01T00:00:00').getMonth()+1)).toISOString())}`),
           api.get<Sale[]>(`/api/finance/sales?start=${encodeURIComponent(start)}&end=${encodeURIComponent(new Date(new Date(month+'-01T00:00:00').setMonth(new Date(month+'-01T00:00:00').getMonth()+1)).toISOString())}`),
-          api.get<Expense[]>(`/api/finance/expenses?start=${encodeURIComponent(start)}&end=${encodeURIComponent(new Date(new Date(month+'-01T00:00:00').setMonth(new Date(month+'-01T00:00:00').getMonth()+1)).toISOString())}`)
+          api.get<Expense[]>(`/api/finance/expenses?start=${encodeURIComponent(start)}&end=${encodeURIComponent(new Date(new Date(month+'-01T00:00:00').setMonth(new Date(month+'-01T00:00:00').getMonth()+1)).toISOString())}`),\n          api.get<DailySale[]>(`/api/finance/daily-sales?start=${encodeURIComponent(start)}&end=${encodeURIComponent(new Date(new Date(month+'-01T00:00:00').setMonth(new Date(month+'-01T00:00:00').getMonth()+1)).toISOString())}`)
         ])
-        setSummary(sum);setReceipts(rec);setSales(sale);setExpenses(exp)
+        setSummary(sum);setReceipts(rec);setSales(sale);setExpenses(exp);setDailySales(daily)
       } else if (tab === 'variance') {
         const res = await api.get<Page<VarianceReportRow>>(`/api/reports/variance?page=${page}&page_size=50`)
         const filtered = classFilter === 'ALL' ? res.items : res.items.filter((r) => r.classification === classFilter)
@@ -82,6 +82,7 @@ export default function Reports() {
           ].map(([label,value])=><div className="card" key={String(label)}><div className="muted">{label}</div><h2>{value}</h2></div>)}
         </div>
         <div className="card"><h2>Stock received</h2><p className="muted">Medicine, units, supplier and purchase price. Showing up to 500 records.</p><div className="table-wrap"><table><thead><tr><th>Date</th><th>Medicine</th><th>Quantity</th><th>Supplier</th><th>Unit cost</th><th>Total</th></tr></thead><tbody>{receipts.map(r=><tr key={r.id}><td>{date(r.occurred_at)}</td><td>{r.medicine_name}</td><td>{fmt(r.quantity)}</td><td>{r.supplier||'—'}</td><td>{money(r.unit_cost)}</td><td>{money(r.purchase_total)}</td></tr>)}</tbody></table></div>{!receipts.length&&<p className="muted">No receipts for this month.</p>}</div>
+        <div className="card"><h2>Daily sales summary</h2><p className="muted">Daily totals use the pharmacy's configured local timezone.</p><div className="table-wrap"><table><thead><tr><th>Date</th><th>Transactions</th><th>Units sold</th><th>Total sales (TZS)</th></tr></thead><tbody>{dailySales.map(r=><tr key={r.date}><td>{r.date}</td><td>{fmt(r.transactions,0)}</td><td>{fmt(r.units_sold)}</td><td><strong>{money(r.revenue)}</strong></td></tr>)}</tbody></table></div>{!dailySales.length&&<p className="muted">No sales for this month.</p>}</div>
         <div className="card"><h2>Medicine sales</h2><div className="table-wrap"><table><thead><tr><th>Date</th><th>Medicine</th><th>Quantity</th><th>Unit price</th><th>Revenue</th></tr></thead><tbody>{sales.map(r=><tr key={r.id}><td>{date(r.occurred_at)}</td><td>{r.medicine_name}</td><td>{fmt(r.quantity)}</td><td>{money(r.unit_price)}</td><td>{money(r.revenue)}</td></tr>)}</tbody></table></div>{!sales.length&&<p className="muted">No sales for this month.</p>}</div>
         <div className="card"><h2>Operating expenses</h2><div className="table-wrap"><table><thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Amount</th></tr></thead><tbody>{expenses.map(r=><tr key={r.id}><td>{date(r.occurred_at)}</td><td>{r.category}</td><td>{r.description}</td><td>{money(r.amount)}</td></tr>)}</tbody></table></div>{!expenses.length&&<p className="muted">No expenses for this month.</p>}</div>
       </>}
