@@ -83,7 +83,9 @@ def _session_out(db: DbSession, row: CountingSession) -> CountingSessionOut:
     if row.cancelled_by:
         canceller = db.get(User, row.cancelled_by)
         out.cancelled_by_username = canceller.username if canceller else None
-    out.total_counted_base_units = sum((e.total_base_units for e in row.events), Decimal("0"))
+    out.total_new_base_units = sum((e.total_base_units for e in row.events if e.count_mode == "NEW"), Decimal("0"))
+    out.total_current_base_units = sum((e.total_base_units for e in row.events if e.count_mode == "CURRENT"), Decimal("0"))
+    out.total_counted_base_units = out.total_new_base_units + out.total_current_base_units
     event_outs: list[CountEventOut] = []
     for event in row.events:
         ev = CountEventOut.model_validate(event)
