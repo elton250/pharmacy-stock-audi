@@ -1,7 +1,7 @@
 """Purchases, sales and operating expenses."""
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Numeric, String
+from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Index, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional
 from app.database import Base, TimestampMixin, utcnow
@@ -51,7 +51,7 @@ class DailyCashReconciliation(Base, TimestampMixin):
         Index("ix_cash_reconciliation_date", "business_date", unique=True),
     )
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    business_date: Mapped[datetime] = mapped_column(DateTime(timezone=False), nullable=False)
+    business_date: Mapped[date] = mapped_column(Date, nullable=False)
     opening_cash: Mapped[Decimal] = mapped_column(Numeric(14,2), nullable=False)
     cash_sales: Mapped[Decimal] = mapped_column(Numeric(14,2), nullable=False)
     cash_expenses: Mapped[Decimal] = mapped_column(Numeric(14,2), nullable=False)
