@@ -42,6 +42,8 @@ export default function CameraCapture({ onPicked, activeMedicine, onBlisterCount
   // clicks arriving before React has rendered the busy state.
   const actionLockRef = useRef(false)
   const [cameraOn, setCameraOn] = useState(false)
+  const [cameraDevices, setCameraDevices] = useState<MediaDeviceInfo[]>([])
+  const [selectedCameraId, setSelectedCameraId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -62,8 +64,22 @@ export default function CameraCapture({ onPicked, activeMedicine, onBlisterCount
     setCameraOn(false)
   }, [stopTracks])
 
-  // Never leave the camera running when the page goes away.
-  useEffect(() => stopTracks, [stopTracks])
+  // Discover USB, built-in and other browser-visible cameras. Device labels are
+  // usually available after camera permission has been granted.
+  const refreshCameraDevices = useCallback(async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) return
+    const devices = await navigator.mediaDevices.enumerateDevices()
+    const cameras = devices.filter((device) => device.kind === 'videoinput')
+    setCameraDevices(cameras)
+    if (selectedCameraId && !cameras.some((device) => device.deviceId === selectedCameraId)) {
+      setSelectedCameraId('')
+    }
+  }, [selectedCameraId])
+
+  useEffect(() => {
+    void refreshCameraDevices().catch(() => undefined)
+    return stopTracks
+  }, [refreshCameraDevices, stopTracks])
 
   const startCamera = async () => {
     setError(null)
@@ -74,7 +90,9 @@ export default function CameraCapture({ onPicked, activeMedicine, onBlisterCount
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
+        video: selectedCameraId
+          ? { deviceId: { exact: selectedCameraId } }
+          : { facingMode: { ideal: 'environment' } },
       })
       streamRef.current = stream
       if (videoRef.current) {
@@ -86,6 +104,7 @@ export default function CameraCapture({ onPicked, activeMedicine, onBlisterCount
         }
       }
       setCameraOn(true)
+      await refreshCameraDevices().catch(() => undefined)
     } catch {
       setError('The camera could not be started (no permission or no device). Use the manual entry below.')
     }
@@ -214,6 +233,18 @@ export default function CameraCapture({ onPicked, activeMedicine, onBlisterCount
           configured vision AI provider to estimate visible tablets. Review the estimate yourself; it never
           updates stock automatically.
         </p>
+        {cameraDevices.length > 0 && !cameraOn && (
+          <Field label="Camera device" hint="Choose a USB/external camera or the built-in camera connected to this device.">
+            <select value={selectedCameraId} onChange={(event) => setSelectedCameraId(event.target.value)}>
+              <option value="">Automatic / rear camera</option>
+              {cameraDevices.map((device, index) => (
+                <option key={device.deviceId || index} value={device.deviceId}>
+                  {device.label || `Camera ${index + 1}`}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <video ref={videoRef} className="camera-preview" muted playsInline data-testid="camera-preview" />
         <div className="btn-row mt">
           {cameraOn ? (
