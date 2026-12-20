@@ -93,6 +93,7 @@ class CountEvent(Base):
     medicine_id: Mapped[int] = mapped_column(Integer, ForeignKey("medicines.id"), nullable=False)
     operator_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), nullable=False)
     total_base_units: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False)
+    count_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="CURRENT")
     idempotency_key: Mapped[str] = mapped_column(String(100), nullable=False)
     notes: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
