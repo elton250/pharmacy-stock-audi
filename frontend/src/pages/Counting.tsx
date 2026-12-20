@@ -262,13 +262,18 @@ export default function Counting() {
   const total = useMemo(() => lines.reduce((acc, l) => acc + lineBase(l), 0), [lines, packages])
 
   const scanActivePackage = async (code: string) => {
+    const barcode = code.trim()
+    if (!barcode) {
+      setError('No barcode was received. Scan the package again.')
+      return
+    }
     if (!active?.active_medicine || busy || scanInFlightRef.current) return
     scanInFlightRef.current = true
     setBusy(true)
     setError(null)
     try {
       const res = await api.get<{ found: boolean; medicine?: MedicineOut | null; message?: string }>(
-        `/api/medicines/scan?barcode=${encodeURIComponent(code.trim())}`,
+        `/api/medicines/scan?barcode=${encodeURIComponent(barcode)}`,
       )
       if (!res.found || !res.medicine) throw new Error(res.message ?? 'Unknown barcode')
       if (res.medicine.id !== active.active_medicine.id) {
@@ -843,10 +848,10 @@ function ActiveSession({
                 : "CURRENT ITEMS MODE: Manual, Barcode and Camera quantities are saved as the physical stock currently on the shelf."}
             </Alert>
           </div>
-          <Field label="Scan full-box barcode" hint="Each successful scan adds one configured package to this session only.">
-            <input value={packageBarcode} onChange={e => setPackageBarcode(e.target.value)} onKeyDown={e => {
+          <Field label="USB barcode scanner — scan full-box here" hint="Connect the USB scanner, click this field once, then scan. Most USB scanners type the barcode and send Enter automatically; each successful scan adds one package.">
+            <input autoFocus aria-label="USB barcode scanner input" value={packageBarcode} onChange={e => setPackageBarcode(e.target.value)} onKeyDown={e => {
               if (e.key === 'Enter') { e.preventDefault(); const code = packageBarcode; setPackageBarcode(''); void onScanPackage(code) }
-            }} placeholder="Scan box barcode…" disabled={busy} />
+            }} placeholder="Ready for USB scanner…" disabled={busy} />
           </Field>
           <p className="muted">
             Enter full packages, cut (partial) packages and loose base units. Totals convert using this medicine's
