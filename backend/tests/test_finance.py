@@ -1,5 +1,8 @@
 """Finance workflows: receipts, sales, expenses and daily sales reporting."""
 from decimal import Decimal
+from datetime import datetime, timezone
+
+from app.models.audits import StockAudit
 
 from tests.conftest import FIXTURE_MEDICINE
 
@@ -237,3 +240,78 @@ def test_finance_excel_export_contains_all_finance_sheets(admin_api):
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
     assert response.content.startswith(b"PK")
+
+
+
+def test_audit_present_cash_sums_daily_cash_and_lipa_sales_only_between_audits(admin_api, db):
+    """Present Cash is the gross sales total for this audit period, before expenses."""
+    medicine = _medicine(admin_api, opening=100, name="AuditPeriodSalesMed")
+
+    first = admin_api.post(
+        "/api/audits",
+        json={"title": "Previous audit", "medicine_ids": []},
+    )
+    assert first.status_code == 201, first.text
+    first_id = first.json()["id"]
+    completed = admin_api.post(f"/api/audits/{first_id}/complete")
+    assert completed.status_code == 200, completed.text
+    previous = db.get(StockAudit, first_id)
+    previous.completed_at = datetime(2026, 12, 10, 12, tzinfo=timezone.utc)
+    db.commit()
+
+    sales = [
+        # Before the previous audit: must not be included.
+        ("2026-12-09T10:00:00+00:00", "CASH", "9", "999"),
+        # Across different days in the current audit period.
+        ("2026-12-11T10:00:00+00:00", "CASH", "2", "500"),
+        ("2026-12-11T11:00:00+00:00", "LIPA_NAMBA", "3", "400"),
+        ("2026-12-12T10:00:00+00:00", "CASH", "1", "700"),
+    ]
+    for occurred_at, method, quantity, unit_price in sales:
+        response = admin_api.post(
+            "/api/finance/sales",
+            json={
+                "medicine_id": medicine["id"],
+                "quantity": quantity,
+                "unit_price": unit_price,
+                "payment_method": method,
+                "occurred_at": occurred_at,
+            },
+        )
+        assert response.status_code == 201, response.text
+
+    for occurred_at, amount in [
+        ("2026-12-11T12:00:00+00:00", "100"),
+        ("2026-12-12T12:00:00+00:00", "200"),
+    ]:
+        response = admin_api.post(
+            "/api/finance/expenses",
+            json={
+                "category": "Test expense",
+                "description": "Audit period expense",
+                "amount": amount,
+                "occurred_at": occurred_at,
+            },
+        )
+        assert response.status_code == 201, response.text
+
+    second = admin_api.post(
+        "/api/audits",
+        json={"title": "Current audit", "medicine_ids": []},
+    )
+    assert second.status_code == 201, second.text
+    second_id = second.json()["id"]
+    completed = admin_api.post(f"/api/audits/{second_id}/complete")
+    assert completed.status_code == 200, completed.text
+    current = db.get(StockAudit, second_id)
+    current.completed_at = datetime(2026, 12, 13, 12, tzinfo=timezone.utc)
+    db.commit()
+
+    detail = admin_api.get(f"/api/audits/{second_id}")
+    assert detail.status_code == 200, detail.text
+    result = detail.json()
+    assert Decimal(str(result["cash_sales"])) == Decimal("1700.00")
+    assert Decimal(str(result["lipa_namba_sales"])) == Decimal("1200.00")
+    assert Decimal(str(result["present_cash"])) == Decimal("2900.00")
+    # Expenses are reported separately; Present Cash is not reduced by them.
+    assert Decimal(str(result["period_expenses"])) == Decimal("300.00")
