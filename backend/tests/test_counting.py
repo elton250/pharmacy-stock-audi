@@ -265,3 +265,33 @@ def test_counts_persist_for_logged_in_session(api):
     detail = api.get(f"/api/counting/sessions/{session['id']}").json()
     assert detail["total_counted_base_units"] == "12.000"
     assert detail["status"] == "IN_PROGRESS"
+
+
+def test_combined_camera_barcode_and_manual_counts_keep_their_sources(api):
+    med1, _ = _bootstrap(api)
+    session = api.post("/api/counting/sessions", json={"medicine_id": med1["id"]}).json()
+    box = next(p for p in med1["packages"] if p["name"] == "Box")
+    key = str(uuid.uuid4())
+    payload = {
+        "idempotency_key": key,
+        "lines": [
+            {"package_config_id": None, "quantity": 47, "source": "CAMERA"},
+            {"package_config_id": None, "quantity": 10, "source": "MANUAL"},
+            {"package_config_id": box["id"], "quantity": 1, "source": "BARCODE"},
+        ],
+    }
+
+    saved = api.post(f"/api/counting/sessions/{session['id']}/counts", json=payload)
+    assert saved.status_code == 201, saved.text
+    assert Decimal(saved.json()["total_base_units"]) == Decimal("157")
+    assert {line["source"] for line in saved.json()["lines"]} == {"CAMERA", "BARCODE", "MANUAL"}
+
+    # Reusing the same key with a different source is not an identical retry.
+    changed = {**payload, "lines": [{**payload["lines"][0], "source": "MANUAL"}, *payload["lines"][1:]]}
+    replay = api.post(f"/api/counting/sessions/{session['id']}/counts", json=changed)
+    assert replay.status_code == 409
+    assert replay.json()["code"] == "idempotency_conflict"
+
+    detail = api.get(f"/api/counting/sessions/{session['id']}").json()
+    assert detail["total_counted_base_units"] == "157.000"
+    assert len(detail["events"]) == 1
