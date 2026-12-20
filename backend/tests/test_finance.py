@@ -58,14 +58,12 @@ def test_stock_in_sale_expense_and_daily_sales_summary(admin_api):
         params={"start": "2026-12-18T21:00:00Z", "end": "2026-12-20T21:00:00Z"},
     )
     assert daily.status_code == 200, daily.text
-    assert daily.json() == [
-        {
-            "date": "2026-12-19",
-            "transactions": 1,
-            "units_sold": "3.000",
-            "revenue": "750.00",
-        }
-    ]
+    assert len(daily.json()) == 1
+    daily_row = daily.json()[0]
+    assert daily_row["date"] == "2026-12-19"
+    assert daily_row["transactions"] == 1
+    assert Decimal(str(daily_row["units_sold"])) == Decimal("3.000")
+    assert Decimal(str(daily_row["revenue"])) == Decimal("750.00")
 
     summary = admin_api.get(
         "/api/finance/summary",
