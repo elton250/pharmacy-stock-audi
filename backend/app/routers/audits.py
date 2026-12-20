@@ -1,11 +1,12 @@
 """Physical stock audits and variance computation."""
 from datetime import date as date_type
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 from decimal import Decimal
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session as DbSession
 
 from app.audit import log_action
@@ -16,6 +17,7 @@ from app.models.audits import StockAudit, StockAuditItem, StockAuditStatus, Vari
 from app.models.counting import CountingSession, SessionStatus
 from app.models.inventory import SIGN, InventoryTransaction, TransactionType
 from app.models.medicines import Medicine
+from app.models.finance import MedicineSale, OperatingExpense
 from app.models.users import User
 from app.schemas.audits import AuditItemAdd, StockAuditCreate, StockAuditItemOut, StockAuditOut
 from app.schemas.common import Page
@@ -47,6 +49,39 @@ def _item_out(db: DbSession, item: StockAuditItem) -> StockAuditItemOut:
 
 def _audit_out(db: DbSession, row: StockAudit) -> StockAuditOut:
     out = StockAuditOut.model_validate(row)
+    # Sum recorded sales from after the previous completed audit through this audit date.
+    from app.config import get_settings
+    local_tz = ZoneInfo(get_settings().local_timezone)
+    previous_completed = db.execute(
+        select(StockAudit.completed_at)
+        .where(
+            StockAudit.id != row.id,
+            StockAudit.status == StockAuditStatus.COMPLETED.value,
+            StockAudit.completed_at.is_not(None),
+        )
+        .order_by(StockAudit.completed_at.desc(), StockAudit.id.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    period_end = row.completed_at or datetime.combine(
+        row.audit_date + timedelta(days=1), time.min, tzinfo=local_tz
+    )
+    sale_total = MedicineSale.quantity * MedicineSale.unit_price
+    sales_query = select(
+        func.coalesce(func.sum(sale_total), 0),
+        func.coalesce(func.sum(case((MedicineSale.payment_method == "CASH", sale_total), else_=0)), 0),
+        func.coalesce(func.sum(case((MedicineSale.payment_method == "LIPA_NAMBA", sale_total), else_=0)), 0),
+    ).where(MedicineSale.occurred_at < period_end)
+    expense_query = select(func.coalesce(func.sum(OperatingExpense.amount), 0)).where(
+        OperatingExpense.occurred_at < period_end
+    )
+    if previous_completed is not None:
+        sales_query = sales_query.where(MedicineSale.occurred_at > previous_completed)
+        expense_query = expense_query.where(OperatingExpense.occurred_at > previous_completed)
+    sales_row = db.execute(sales_query).one()
+    out.present_cash = Decimal(str(sales_row[0]))
+    out.cash_sales = Decimal(str(sales_row[1]))
+    out.lipa_namba_sales = Decimal(str(sales_row[2]))
+    out.period_expenses = Decimal(str(db.execute(expense_query).scalar_one()))
     if row.initiated_by:
         u = db.get(User, row.initiated_by)
         out.initiator_username = u.username if u else None
