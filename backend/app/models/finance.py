@@ -61,3 +61,9 @@ class DailyCashReconciliation(Base, TimestampMixin):
     actual_cash: Mapped[Decimal] = mapped_column(Numeric(14,2), nullable=False)
     notes: Mapped[Optional[str]] = mapped_column(String(500))
     recorded_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"))
+
+    @property
+    def variance(self) -> Decimal:
+        """Difference between counted cash and the expected drawer balance."""
+        expected = self.opening_cash + self.cash_sales + self.other_cash_in - self.cash_expenses
+        return self.actual_cash - expected
