@@ -52,19 +52,20 @@ def _audit_out(db: DbSession, row: StockAudit) -> StockAuditOut:
     # Sum recorded sales from after the previous completed audit through this audit date.
     from app.config import get_settings
     local_tz = ZoneInfo(get_settings().local_timezone)
+    period_end = row.completed_at or datetime.combine(
+        row.audit_date + timedelta(days=1), time.min, tzinfo=local_tz
+    )
     previous_completed = db.execute(
         select(StockAudit.completed_at)
         .where(
             StockAudit.id != row.id,
             StockAudit.status == StockAuditStatus.COMPLETED.value,
             StockAudit.completed_at.is_not(None),
+            StockAudit.completed_at < period_end,
         )
         .order_by(StockAudit.completed_at.desc(), StockAudit.id.desc())
         .limit(1)
     ).scalar_one_or_none()
-    period_end = row.completed_at or datetime.combine(
-        row.audit_date + timedelta(days=1), time.min, tzinfo=local_tz
-    )
     sale_total = MedicineSale.quantity * MedicineSale.unit_price
     sales_query = select(
         func.coalesce(func.sum(sale_total), 0),
