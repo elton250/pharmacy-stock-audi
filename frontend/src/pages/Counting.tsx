@@ -64,6 +64,7 @@ export default function Counting() {
 
   // Count entry
   const [lines, setLines] = useState<LineDraft[]>([])
+  const [countMode, setCountMode] = useState<"NEW" | "CURRENT">("CURRENT")
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState<null | {
     title: string
@@ -141,6 +142,7 @@ export default function Counting() {
     }
     activeIdRef.current = id
     setActive(s)
+    setCountMode(s.events.length ? s.events[s.events.length - 1].count_mode : "CURRENT")
     setLines(draftsRef.current[id] ?? [])
   }, [])
 
@@ -299,7 +301,7 @@ export default function Counting() {
           l.package_config_id !== null && l.partial_units !== '' ? Number(l.partial_units) : null,
         source: l.source,
       }))
-      const fingerprint = JSON.stringify({ session_id: active.id, lines: countLines })
+      const fingerprint = JSON.stringify({ session_id: active.id, count_mode: countMode, lines: countLines })
       if (countLines.length === 0) {
         countLines.push({ package_config_id: null, quantity: 0, partial_units: null, source: 'MANUAL' })
       }
@@ -308,6 +310,7 @@ export default function Counting() {
       }
       const payload = {
         idempotency_key: countRetryRef.current.key,
+        count_mode: countMode,
         lines: countLines,
       }
       await api.post(`/api/counting/sessions/${active.id}/counts`, payload)
@@ -574,6 +577,8 @@ export default function Counting() {
             <>
               <ActiveSession
               session={active}
+              countMode={countMode}
+              onCountModeChange={setCountMode}
               lines={lines}
               total={total}
               busy={busy}
@@ -624,7 +629,7 @@ export default function Counting() {
                       units_per_unit: 1,
                       source: 'CAMERA',
                     }])
-                    show(count + ' tablets added to the current session draft. Press Save count to record.')
+                    show(count + ' tablets added to the ' + (countMode === 'NEW' ? 'New Items' : 'Current Items') + ' draft. Press Save count to record.')
                   }}
                 />
               </div>
@@ -744,6 +749,8 @@ export default function Counting() {
 
 function ActiveSession({
   session,
+  countMode,
+  onCountModeChange,
   lines,
   total,
   busy,
@@ -764,6 +771,8 @@ function ActiveSession({
   onArchive,
 }: {
   session: CountingSessionOut
+  countMode: "NEW" | "CURRENT"
+  onCountModeChange: (mode: "NEW" | "CURRENT") => void
   lines: LineDraft[]
   total: number
   busy: boolean
@@ -816,6 +825,18 @@ function ActiveSession({
       {(status === 'IN_PROGRESS' && canOperate) && (
         <>
           <h2>Add count</h2>
+          <div className="mb">
+            <div className="muted mb">Choose where every Manual, Barcode and Camera entry in this save will go:</div>
+            <div className="btn-row">
+              <button type="button" className={countMode === "CURRENT" ? "btn btn-primary" : "btn btn-ghost"} onClick={() => onCountModeChange("CURRENT")} disabled={busy}>Current Items</button>
+              <button type="button" className={countMode === "NEW" ? "btn btn-primary" : "btn btn-ghost"} onClick={() => onCountModeChange("NEW")} disabled={busy}>New Items</button>
+            </div>
+            <Alert kind={countMode === "NEW" ? "warning" : "info"}>
+              {countMode === "NEW"
+                ? "NEW ITEMS MODE: Manual, Barcode and Camera quantities are saved as received stock. They will increase New Items and will not be counted as Current Items."
+                : "CURRENT ITEMS MODE: Manual, Barcode and Camera quantities are saved as the physical stock currently on the shelf."}
+            </Alert>
+          </div>
           <Field label="Scan full-box barcode" hint="Each successful scan adds one configured package to this session only.">
             <input value={packageBarcode} onChange={e => setPackageBarcode(e.target.value)} onKeyDown={e => {
               if (e.key === 'Enter') { e.preventDefault(); const code = packageBarcode; setPackageBarcode(''); void onScanPackage(code) }
@@ -942,12 +963,13 @@ function ActiveSession({
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>When</th><th>Operator</th><th>Lines / source</th><th>Total (base)</th></tr>
+                <tr><th>When</th><th>Mode</th><th>Operator</th><th>Lines / source</th><th>Total (base)</th></tr>
               </thead>
               <tbody>
                 {session.events.map((e) => (
                   <tr key={e.id}>
                     <td>{fmtDate(e.created_at)}</td>
+                    <td><strong>{e.count_mode === "NEW" ? "NEW ITEMS" : "CURRENT ITEMS"}</strong></td>
                     <td>{e.operator_username ?? e.operator_id}</td>
                     <td>
                       {e.lines.map((l, i) => (
