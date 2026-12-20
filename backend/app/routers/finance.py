@@ -92,6 +92,9 @@ def daily_sales(
 
     local_day = func.date(func.timezone(get_settings().local_timezone, MedicineSale.occurred_at))
     sale_total = MedicineSale.quantity * MedicineSale.unit_price
+    has_summary = select(DailySalesSummary.id).where(
+        DailySalesSummary.business_date == local_day
+    ).exists()
     query = select(
         local_day.label("sale_date"),
         func.count(MedicineSale.id).label("transactions"),
@@ -99,25 +102,31 @@ def daily_sales(
         func.coalesce(func.sum(sale_total), 0).label("revenue"),
         func.coalesce(func.sum(case((MedicineSale.payment_method == "CASH", sale_total), else_=0)), 0).label("cash_revenue"),
         func.coalesce(func.sum(case((MedicineSale.payment_method == "LIPA_NAMBA", sale_total), else_=0)), 0).label("lipa_namba_revenue"),
-    )
+    ).where(~has_summary)
     if start:
         query = query.where(MedicineSale.occurred_at >= start)
     if end:
         query = query.where(MedicineSale.occurred_at < end)
-    rows = db.execute(
-        query.group_by(local_day).order_by(local_day.desc())
-    ).all()
-    return [
-        {
-            "date": row.sale_date.isoformat(),
-            "transactions": row.transactions,
-            "units_sold": row.units_sold,
-            "revenue": row.revenue,
-            "cash_revenue": row.cash_revenue,
-            "lipa_namba_revenue": row.lipa_namba_revenue,
+    rows = db.execute(query.group_by(local_day)).all()
+    result = {
+        row.sale_date.isoformat(): {
+            "date": row.sale_date.isoformat(), "transactions": row.transactions,
+            "units_sold": row.units_sold, "revenue": row.revenue,
+            "cash_revenue": row.cash_revenue, "lipa_namba_revenue": row.lipa_namba_revenue,
+        } for row in rows
+    }
+    summaries = select(DailySalesSummary)
+    if start:
+        summaries = summaries.where(DailySalesSummary.business_date >= start.astimezone(__import__('zoneinfo').ZoneInfo(get_settings().local_timezone)).date())
+    if end:
+        summaries = summaries.where(DailySalesSummary.business_date < end.astimezone(__import__('zoneinfo').ZoneInfo(get_settings().local_timezone)).date())
+    for row in db.execute(summaries).scalars():
+        result[row.business_date.isoformat()] = {
+            "date": row.business_date.isoformat(), "transactions": 0, "units_sold": 0,
+            "revenue": row.total_sales, "cash_revenue": row.cash_sales,
+            "lipa_namba_revenue": row.lipa_namba_sales,
         }
-        for row in rows
-    ]
+    return sorted(result.values(), key=lambda item: item["date"], reverse=True)
 
 
 @router.get("/daily-sales-summary")
