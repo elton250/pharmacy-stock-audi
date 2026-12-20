@@ -20,6 +20,7 @@ from app.models.counting import (
     SessionStatus,
 )
 from app.models.medicines import Medicine, PackageConfiguration
+from app.models.inventory import InventoryTransaction, TransactionType
 from app.models.users import User
 from app.permissions import user_permission_codes
 from app.schemas.common import Page
@@ -342,7 +343,7 @@ def submit_count(
             ],
             key=line_sort_key,
         )
-        if requested_lines != stored_lines:
+        if requested_lines != stored_lines or existing.count_mode != payload.count_mode:
             raise ApiError(
                 409,
                 "This idempotency key was already used with different count lines. "
@@ -403,6 +404,7 @@ def submit_count(
         medicine_id=medicine_id,
         operator_id=user.id,
         total_base_units=total.quantize(Decimal("0.001")),
+        count_mode=payload.count_mode,
         idempotency_key=payload.idempotency_key,
         notes=payload.notes,
     )
@@ -410,6 +412,21 @@ def submit_count(
     db.add(event)
     try:
         db.flush()
+        if payload.count_mode == "NEW":
+            # New-mode counts are stock receipts, not physical-on-shelf counts.
+            # Persist them as RECEIVED transactions so Sage New Items includes
+            # them exactly once and the ordinary stock ledger stays consistent.
+            db.add(InventoryTransaction(
+                medicine_id=medicine_id,
+                transaction_type=TransactionType.RECEIVED.value,
+                quantity=event.total_base_units,
+                occurred_at=event.created_at,
+                recorded_by=user.id,
+                reference_number=f"NEW-COUNT:{row.id}:{event.id}",
+                notes=f"New Items count from static counting session {row.code}",
+                counting_session_id=row.id,
+                stock_audit_id=row.stock_audit_id,
+            ))
     except IntegrityError:
         db.rollback()
         raise ApiError(409, "Duplicate submission rejected (idempotency key already used)", "duplicate_submission")
@@ -423,6 +440,7 @@ def submit_count(
             "session_id": row.id,
             "medicine_id": medicine_id,
             "total_base_units": str(event.total_base_units),
+            "count_mode": event.count_mode,
             "lines": [
                 {
                     "package_config_id": l.package_config_id,
