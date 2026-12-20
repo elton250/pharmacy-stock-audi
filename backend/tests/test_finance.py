@@ -126,3 +126,60 @@ def test_daily_cash_reconciliation_rejects_duplicate_business_date(admin_api):
     second = admin_api.post("/api/finance/cash-reconciliation", json=payload)
     assert first.status_code == 201, first.text
     assert second.status_code == 409
+
+
+
+def test_lipa_namba_is_separate_and_cash_reconciliation_uses_cash_sales_automatically(admin_api):
+    medicine = _medicine(admin_api, opening=20, name="PaymentMethodMed")
+    medicine_id = medicine["id"]
+
+    cash_sale = admin_api.post(
+        "/api/finance/sales",
+        json={
+            "medicine_id": medicine_id,
+            "quantity": "2",
+            "unit_price": "100",
+            "payment_method": "CASH",
+            "occurred_at": "2026-12-19T09:00:00+03:00",
+        },
+    )
+    lipa_sale = admin_api.post(
+        "/api/finance/sales",
+        json={
+            "medicine_id": medicine_id,
+            "quantity": "3",
+            "unit_price": "200",
+            "payment_method": "LIPA_NAMBA",
+            "occurred_at": "2026-12-19T10:00:00+03:00",
+        },
+    )
+    assert cash_sale.status_code == 201, cash_sale.text
+    assert lipa_sale.status_code == 201, lipa_sale.text
+    assert cash_sale.json()["payment_method"] == "CASH"
+    assert lipa_sale.json()["payment_method"] == "LIPA_NAMBA"
+
+    daily = admin_api.get(
+        "/api/finance/daily-sales",
+        params={"start": "2026-12-18T21:00:00Z", "end": "2026-12-20T21:00:00Z"},
+    )
+    assert daily.status_code == 200, daily.text
+    day = daily.json()[0]
+    assert Decimal(str(day["revenue"])) == Decimal("800.00")
+    assert Decimal(str(day["cash_revenue"])) == Decimal("200.00")
+    assert Decimal(str(day["lipa_namba_revenue"])) == Decimal("600.00")
+
+    close = admin_api.post(
+        "/api/finance/cash-reconciliation",
+        json={
+            "business_date": "2026-12-19",
+            "opening_cash": "50000",
+            "cash_expenses": "5000",
+            "other_cash_in": "0",
+            "actual_cash": "45200",
+        },
+    )
+    assert close.status_code == 201, close.text
+    result = close.json()
+    assert Decimal(str(result["cash_sales"])) == Decimal("200.00")
+    assert Decimal(str(result["expected_cash"])) == Decimal("45200.00")
+    assert Decimal(str(result["variance"])) == Decimal("0.00")
