@@ -139,6 +139,10 @@ export interface StockAuditItemOut {
   medicine_name?: string | null
   medicine_generic?: string | null
   expected_stock: string
+  old_items: string
+  new_items: string
+  total_items: string
+  sold_items?: string | null
   physical_stock?: string | null
   variance?: string | null
   classification?: string | null
