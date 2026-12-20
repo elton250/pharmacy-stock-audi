@@ -26,6 +26,8 @@ export default function Finance({ mode }: { mode: Mode }) {
   const unitsPerPackage=selectedPackage ? Number(selectedPackage.units_in_base ?? selectedPackage.units_per_parent) : 1
   const baseQuantity=Number(quantity||0)*unitsPerPackage
 
+  if(mode==='sales') return <DailySalesEntry />
+
   useEffect(()=>{
     if(!search.trim()){setResults([]);return}
     const timer=setTimeout(()=>{api.get<Page<MedicineOut>>('/api/medicines?search='+encodeURIComponent(search)+'&page_size=8&is_active=true').then(r=>setResults(r.items)).catch(e=>setError(e.message))},250)
@@ -100,4 +102,65 @@ export default function Finance({ mode }: { mode: Mode }) {
   <Field label={mode==='stock-in'?'Purchase cost per base unit (TZS)':mode==='sales'?'Selling price per base unit (TZS)':'Amount (TZS)'}><input type="number" min="0" step="0.01" value={price} onChange={e=>setPrice(e.target.value)} required/></Field>
   <Field label="Date and time"><input type="datetime-local" value={date} onChange={e=>setDate(e.target.value)} required/></Field>
   </div><button className="btn" disabled={busy|| (mode!=='expenses'&&(!medicine||!quantity))}>{busy?'Saving…':'Save record'}</button></form></div></div>
+}
+
+
+function localBusinessDate(){
+  const now=new Date()
+  const offset=now.getTimezoneOffset()*60000
+  return new Date(now.getTime()-offset).toISOString().slice(0,10)
+}
+
+function DailySalesEntry(){
+  const {element:toast,show}=useToast()
+  const [businessDate,setBusinessDate]=useState(localBusinessDate())
+  const [cash,setCash]=useState('')
+  const [lipa,setLipa]=useState('')
+  const [notes,setNotes]=useState('')
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState<string|null>(null)
+  const total=Number(cash||0)+Number(lipa||0)
+
+  useEffect(()=>{
+    let active=true
+    setBusy(true);setError(null)
+    api.get<{id:number;business_date:string;cash_sales:string;lipa_namba_sales:string;notes:string|null}|null>(
+      '/api/finance/daily-sales-summary?business_date='+encodeURIComponent(businessDate)
+    ).then(row=>{
+      if(!active)return
+      setCash(row?String(row.cash_sales):'')
+      setLipa(row?String(row.lipa_namba_sales):'')
+      setNotes(row?.notes||'')
+    }).catch(e=>{if(active)setError(e instanceof Error?e.message:'Could not load daily sales')})
+      .finally(()=>{if(active)setBusy(false)})
+    return ()=>{active=false}
+  },[businessDate])
+
+  async function save(e:FormEvent){
+    e.preventDefault();setBusy(true);setError(null)
+    try{
+      if(!Number.isFinite(Number(cash))||!Number.isFinite(Number(lipa))||Number(cash)<0||Number(lipa)<0)
+        throw new Error('Enter valid non-negative sales amounts')
+      await api.put('/api/finance/daily-sales-summary',{
+        business_date:businessDate,cash_sales:Number(cash),lipa_namba_sales:Number(lipa),notes:notes||null
+      })
+      show('Daily sales saved')
+    }catch(err){setError(err instanceof Error?err.message:'Could not save daily sales')}
+    finally{setBusy(false)}
+  }
+
+  return <div>{toast}
+    <div className="page-header"><div><h1>Daily Sales</h1><p>Enter the total money received today. This record does not change medicine stock.</p></div></div>
+    {error&&<Alert kind="error">{error}</Alert>}
+    <div className="card"><form onSubmit={save}>
+      <div className="grid grid-2">
+        <Field label="Business date"><input type="date" value={businessDate} onChange={e=>setBusinessDate(e.target.value)} required/></Field>
+        <Field label="Cash Sales (TZS)" hint="Jumla ya fedha taslimu iliyopokelewa leo."><input type="number" min="0" step="0.01" value={cash} onChange={e=>setCash(e.target.value)} required/></Field>
+        <Field label="Lipa Namba Sales (TZS)" hint="Jumla ya malipo yaliyopokelewa kwa Lipa Namba."><input type="number" min="0" step="0.01" value={lipa} onChange={e=>setLipa(e.target.value)} required/></Field>
+        <Field label="Notes (optional)"><input value={notes} onChange={e=>setNotes(e.target.value)} maxLength={500}/></Field>
+      </div>
+      <div className="card mb"><div className="muted">TOTAL SALES</div><h2>{fmt(total)} TZS</h2><div className="muted">Cash + Lipa Namba. Lipa Namba is not included in physical drawer cash.</div></div>
+      <button className="btn" disabled={busy}>{busy?'Saving…':'Save daily sales'}</button>
+    </form></div>
+  </div>
 }
