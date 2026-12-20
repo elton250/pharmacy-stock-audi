@@ -132,7 +132,7 @@ def create_cash_reconciliation(
         notes=p.notes.strip() if p.notes else None,
         recorded_by=user.id,
     )
-    row.expected_cash = p.opening_cash + p.cash_sales + p.other_cash_in - p.cash_expenses
+    row.expected_cash = p.opening_cash + cash_sales + p.other_cash_in - p.cash_expenses
     row.variance = p.actual_cash - row.expected_cash
     db.add(row)
     try:
