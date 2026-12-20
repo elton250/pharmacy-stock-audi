@@ -56,16 +56,57 @@ def _audit_out(db: DbSession, row: StockAudit) -> StockAuditOut:
 
 def _refresh_item(db: DbSession, item: StockAuditItem) -> None:
     item.expected_stock = expected_stock(db, item.medicine_id)
+    current_audit = db.get(StockAudit, item.stock_audit_id)
+    # Use the last approved physical count as the next audit's opening baseline.
+    previous = db.execute(
+        select(StockAuditItem, StockAudit)
+        .join(StockAudit, StockAudit.id == StockAuditItem.stock_audit_id)
+        .where(
+            StockAuditItem.medicine_id == item.medicine_id,
+            StockAudit.id != item.stock_audit_id,
+            StockAudit.status == StockAuditStatus.COMPLETED.value,
+            StockAudit.completed_at.is_not(None),
+            StockAudit.completed_at <= current_audit.created_at,
+        )
+        .order_by(StockAudit.completed_at.desc(), StockAudit.id.desc())
+        .limit(1)
+    ).first()
+    if previous:
+        previous_item, previous_audit = previous
+        item.old_items = (
+            previous_item.physical_stock
+            if previous_item.physical_stock is not None
+            else previous_item.expected_stock
+        )
+        period_start = previous_audit.completed_at
+    else:
+        item.old_items = Decimal(str(db.execute(
+            select(func.coalesce(func.sum(InventoryTransaction.quantity), 0)).where(
+                InventoryTransaction.medicine_id == item.medicine_id,
+                InventoryTransaction.transaction_type == TransactionType.OPENING.value,
+            )
+        ).scalar_one()))
+        period_start = None
+    received_query = select(func.coalesce(func.sum(InventoryTransaction.quantity), 0)).where(
+        InventoryTransaction.medicine_id == item.medicine_id,
+        InventoryTransaction.transaction_type == TransactionType.RECEIVED.value,
+    )
+    if period_start is not None:
+        received_query = received_query.where(InventoryTransaction.occurred_at > period_start)
+    item.new_items = Decimal(str(db.execute(received_query).scalar_one()))
+    item.total_items = item.old_items + item.new_items
     physical = physical_stock_from_completed_counts(db, item.medicine_id, stock_audit_id=item.stock_audit_id)
     if physical is None:
         # No completed, non-archived counting session for this medicine (yet):
         # the item stays UNCOUNTED instead of being reported as a false shortage.
         item.physical_stock = None
+        item.sold_items = None
         item.variance = None
         item.classification = VarianceClassification.UNCOUNTED.value
         db.add(item)
         return
     item.physical_stock = physical
+    item.sold_items = item.total_items - physical
     item.variance = physical - item.expected_stock
     item.classification = classify_variance(physical, item.expected_stock).value
     # Keep the counter identity in step with the count that produced the
