@@ -26,13 +26,13 @@ export default function Finance({ mode }: { mode: Mode }) {
   const unitsPerPackage=selectedPackage ? Number(selectedPackage.units_in_base ?? selectedPackage.units_per_parent) : 1
   const baseQuantity=Number(quantity||0)*unitsPerPackage
 
-  if(mode==='sales') return <DailySalesEntry />
-
   useEffect(()=>{
     if(!search.trim()){setResults([]);return}
     const timer=setTimeout(()=>{api.get<Page<MedicineOut>>('/api/medicines?search='+encodeURIComponent(search)+'&page_size=8&is_active=true').then(r=>setResults(r.items)).catch(e=>setError(e.message))},250)
     return ()=>clearTimeout(timer)
   },[search])
+
+  if(mode==='sales') return <DailySalesEntry />
 
   function chooseMedicine(m:MedicineOut){
     setMedicine(m);setSearch(m.name);setResults([])
