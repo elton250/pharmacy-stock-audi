@@ -73,7 +73,7 @@ export default function Finance({ mode }: { mode: Mode }) {
   return <div>{toast}<div className="page-header"><div><h1>{title}</h1><p>{mode==='stock-in'?'Record supplier deliveries and purchase cost. Stock increases automatically.':mode==='sales'?'Record medicine and quantity sold. Stock decreases after validation.':'Record running costs separately from stock losses and adjustments.'}</p></div></div>
   {error&&<Alert kind="error">{error}</Alert>}
   <div className="card"><form onSubmit={submit}><div className="grid grid-2">
-  {mode==='expenses'?<><Field label="Expense category"><select value={category} onChange={e=>setCategory(e.target.value)}>{['Transport','Electricity','Rent','Water','Salaries','Other'].map(x=><option key={x}>{x}</option>)}</select></Field><Field label="Description"><input value={description} onChange={e=>setDescription(e.target.value)} required maxLength={500}/></Field></>:<>
+  {mode==='expenses'?<><Field label="Expense category"><select value={category} onChange={e=>setCategory(e.target.value)}>{['Transport','Electricity','Rent','Water','Salaries','Other'].map(x=><option key={x}>{x}</option>)}</select></Field><Field label="Description"><input value={description} onChange={e=>setDescription(e.target.value)} required maxLength={500}/></Field><Field label="Payment method"><select value={paymentMethod} onChange={e=>setPaymentMethod(e.target.value as 'CASH'|'LIPA_NAMBA')}><option value="CASH">Cash</option><option value="LIPA_NAMBA">Lipa Namba</option></select></Field></>:<>
   <div>
     <Field label="Scan full-box barcode" hint="Use the handheld scanner; strips/blisters are counted with Vision Scan.">
       <input value={barcode} onChange={e=>setBarcode(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void scanBarcode()}}} placeholder="Scan or type barcode" />
@@ -94,7 +94,6 @@ export default function Finance({ mode }: { mode: Mode }) {
     </Field>
     <div className="muted">Stock transaction quantity: <strong>{fmt(baseQuantity)} {medicine.base_unit}s</strong></div>
   </>}
-  {(mode==='sales'||mode==='expenses')&&<Field label="Payment method"><select value={paymentMethod} onChange={e=>setPaymentMethod(e.target.value as 'CASH'|'LIPA_NAMBA')}><option value="CASH">Cash</option><option value="LIPA_NAMBA">Lipa Namba</option></select></Field>}
   {mode==='stock-in'&&<><Field label="Supplier"><input value={supplier} onChange={e=>setSupplier(e.target.value)} maxLength={250}/></Field><Field label="Reference / invoice"><input value={reference} onChange={e=>setReference(e.target.value)} maxLength={120}/></Field></>}
   </>}
   <Field label={mode==='stock-in'?'Purchase cost per base unit (TZS)':mode==='sales'?'Selling price per base unit (TZS)':'Amount (TZS)'}><input type="number" min="0" step="0.01" value={price} onChange={e=>setPrice(e.target.value)} required/></Field>
