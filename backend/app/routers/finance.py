@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from fastapi import APIRouter, Depends, Request, Query
 from sqlalchemy import select, func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 from app.database import get_db, utcnow
 from app.deps import require_permission
@@ -129,6 +130,9 @@ def create_cash_reconciliation(
             "variance": str(row.variance),
         })
         db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise ApiError(409, "Cash reconciliation already exists for this date", "duplicate_cash_reconciliation")
     except Exception:
         db.rollback()
         raise
