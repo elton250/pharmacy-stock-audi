@@ -296,8 +296,12 @@ function AuditDetail({
           <thead>
             <tr>
               <th>Medicine</th>
+              <th>Old</th>
+              <th>New</th>
+              <th>Total</th>
+              <th>Current</th>
+              <th>Sold</th>
               <th>Expected</th>
-              <th>Physical</th>
               <th>Variance</th>
               <th>Class</th>
               <th>Counter</th>
@@ -311,8 +315,12 @@ function AuditDetail({
                   <strong>{item.medicine_name ?? item.medicine_id}</strong>
                   {item.medicine_generic && <div className="muted">{item.medicine_generic}</div>}
                 </td>
-                <td>{fmt(item.expected_stock)}</td>
+                <td>{fmt(item.old_items)}</td>
+                <td>{fmt(item.new_items)}</td>
+                <td>{fmt(item.total_items)}</td>
                 <td>{fmt(item.physical_stock)}</td>
+                <td>{fmt(item.sold_items)}</td>
+                <td>{fmt(item.expected_stock)}</td>
                 <td>
                   {item.variance === null || item.variance === undefined ? (
                     '—'
