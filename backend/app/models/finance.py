@@ -67,3 +67,23 @@ class DailyCashReconciliation(Base, TimestampMixin):
         """Difference between counted cash and the expected drawer balance."""
         expected = self.opening_cash + self.cash_sales + self.other_cash_in - self.cash_expenses
         return self.actual_cash - expected
+
+
+class DailySalesSummary(Base, TimestampMixin):
+    """One manually entered Cash/Lipa Namba sales total per business day."""
+    __tablename__ = "daily_sales_summaries"
+    __table_args__ = (
+        CheckConstraint("cash_sales >= 0"),
+        CheckConstraint("lipa_namba_sales >= 0"),
+        Index("ix_daily_sales_business_date", "business_date", unique=True),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    business_date: Mapped[date] = mapped_column(Date, nullable=False)
+    cash_sales: Mapped[Decimal] = mapped_column(Numeric(14,2), nullable=False)
+    lipa_namba_sales: Mapped[Decimal] = mapped_column(Numeric(14,2), nullable=False)
+    notes: Mapped[Optional[str]] = mapped_column(String(500))
+    recorded_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"))
+
+    @property
+    def total_sales(self) -> Decimal:
+        return self.cash_sales + self.lipa_namba_sales
