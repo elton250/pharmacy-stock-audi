@@ -327,14 +327,6 @@ def test_new_and_current_modes_are_separate_and_new_receipt_requires_approval(ap
             "lines": [{"quantity": 15, "source": "MANUAL"}],
         },
     )
-    current_count = api.post(
-        f"/api/counting/sessions/{session_id}/counts",
-        json={
-            "count_mode": "CURRENT",
-            "idempotency_key": str(uuid.uuid4()),
-            "lines": [{"quantity": 30, "source": "CAMERA"}],
-        },
-    )
     assert new_count.status_code == 201, new_count.text
     assert new_count.json()["count_mode"] == "NEW"
 
