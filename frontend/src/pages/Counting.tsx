@@ -569,7 +569,8 @@ export default function Counting() {
       <div className="grid" style={{ gridTemplateColumns: active ? '1fr 360px' : '1fr' }}>
         <div>
           {active ? (
-            <ActiveSession
+            <>
+              <ActiveSession
               session={active}
               lines={lines}
               total={total}
@@ -625,6 +626,7 @@ export default function Counting() {
                 />
               </div>
             )}
+            </>
           ) : (
             <div className="card">
               <p className="muted">
