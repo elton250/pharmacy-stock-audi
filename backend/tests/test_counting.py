@@ -295,3 +295,73 @@ def test_combined_camera_barcode_and_manual_counts_keep_their_sources(api):
     detail = api.get(f"/api/counting/sessions/{session['id']}").json()
     assert detail["total_counted_base_units"] == "157.000"
     assert len(detail["events"]) == 1
+
+
+def test_new_and_current_modes_are_separate_and_new_receipt_requires_approval(api):
+    med1, _ = _bootstrap(api)
+
+    # Create an audit as admin, then perform both modes in one locked-medicine session.
+    api.post("/api/auth/logout")
+    login(api, "admin", "adminpass123")
+    audit_resp = api.post(
+        "/api/audits",
+        json={"title": "New/current mode separation", "medicine_ids": [med1["id"]]},
+    )
+    assert audit_resp.status_code == 201, audit_resp.text
+    audit_id = audit_resp.json()["id"]
+
+    api.post("/api/auth/logout")
+    login(api, "counter1", "counterpass123")
+    session_resp = api.post(
+        "/api/counting/sessions",
+        json={"medicine_id": med1["id"], "stock_audit_id": audit_id},
+    )
+    assert session_resp.status_code == 201, session_resp.text
+    session_id = session_resp.json()["id"]
+
+    new_count = api.post(
+        f"/api/counting/sessions/{session_id}/counts",
+        json={
+            "count_mode": "NEW",
+            "idempotency_key": str(uuid.uuid4()),
+            "lines": [{"quantity": 15, "source": "MANUAL"}],
+        },
+    )
+    current_count = api.post(
+        f"/api/counting/sessions/{session_id}/counts",
+        json={
+            "count_mode": "CURRENT",
+            "idempotency_key": str(uuid.uuid4()),
+            "lines": [{"quantity": 30, "source": "CAMERA"}],
+        },
+    )
+    assert new_count.status_code == 201, new_count.text
+    assert current_count.status_code == 201, current_count.text
+    assert new_count.json()["count_mode"] == "NEW"
+    assert current_count.json()["count_mode"] == "CURRENT"
+
+    # NEW is not a received-stock transaction until an independent reviewer approves.
+    api.post("/api/auth/logout")
+    login(api, "admin", "adminpass123")
+    before_approval = api.get(f"/api/audits/{audit_id}").json()
+    before_item = next(item for item in before_approval["items"] if item["medicine_id"] == med1["id"])
+    assert Decimal(before_item["new_items"]) == Decimal("0")
+    assert before_item["physical_stock"] is None
+
+    api.post("/api/auth/logout")
+    login(api, "pharma1", "pharmapass123")
+    submitted = api.post(f"/api/counting/sessions/{session_id}/submit")
+    assert submitted.status_code == 200, submitted.text
+    approved = api.post(
+        f"/api/counting/sessions/{session_id}/review",
+        json={"decision": "APPROVED"},
+    )
+    assert approved.status_code == 200, approved.text
+
+    api.post("/api/auth/logout")
+    login(api, "admin", "adminpass123")
+    audit = api.get(f"/api/audits/{audit_id}").json()
+    item = next(row for row in audit["items"] if row["medicine_id"] == med1["id"])
+    assert Decimal(item["new_items"]) == Decimal("15")
+    assert Decimal(item["physical_stock"]) == Decimal("30")
+    assert Decimal(item["total_items"]) == Decimal(item["old_items"]) + Decimal("15")
