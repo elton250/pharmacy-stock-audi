@@ -25,6 +25,7 @@ class MedicineSale(Base, TimestampMixin):
     medicine_id: Mapped[int] = mapped_column(ForeignKey("medicines.id"), nullable=False)
     quantity: Mapped[Decimal] = mapped_column(Numeric(14,3), nullable=False)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(14,2), nullable=False)
+    payment_method: Mapped[str] = mapped_column(String(20), nullable=False, default="CASH", server_default="CASH")
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     recorded_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"))
 
