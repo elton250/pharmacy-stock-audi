@@ -343,3 +343,67 @@ def test_audit_present_cash_sums_daily_cash_and_lipa_sales_only_between_audits(a
     assert Decimal(str(result["present_cash"])) == Decimal("3700.00")
     # Expenses are reported separately; Present Cash is not reduced by them.
     assert Decimal(str(result["period_expenses"])) == Decimal("350.00")
+
+
+
+def test_daily_sales_summary_saves_and_updates_without_changing_inventory(admin_api):
+    medicine = _medicine(admin_api, opening=25, name="DailySummaryNoStockChange")
+    before = admin_api.get("/api/inventory", params={"medicine_id": medicine["id"]})
+    payload = {
+        "business_date": "2026-12-20",
+        "cash_sales": "70000",
+        "lipa_namba_sales": "30000",
+        "notes": "Daily totals",
+    }
+    saved = admin_api.put("/api/finance/daily-sales-summary", json=payload)
+    assert saved.status_code == 200, saved.text
+    result = saved.json()
+    assert Decimal(str(result["cash_sales"])) == Decimal("70000.00")
+    assert Decimal(str(result["lipa_namba_sales"])) == Decimal("30000.00")
+    assert Decimal(str(result["total_sales"])) == Decimal("100000.00")
+
+    loaded = admin_api.get(
+        "/api/finance/daily-sales-summary",
+        params={"business_date": "2026-12-20"},
+    )
+    assert loaded.status_code == 200, loaded.text
+    assert Decimal(str(loaded.json()["total_sales"])) == Decimal("100000.00")
+
+    payload["cash_sales"] = "75000"
+    updated = admin_api.put("/api/finance/daily-sales-summary", json=payload)
+    assert updated.status_code == 200, updated.text
+    assert Decimal(str(updated.json()["total_sales"])) == Decimal("105000.00")
+
+    # A financial day total is not an itemized sale and must never issue stock.
+    from app.models.inventory import InventoryTransaction
+    from sqlalchemy import select, func
+    after_count = admin_api.get("/api/inventory", params={"medicine_id": medicine["id"]})
+    assert after_count.status_code == 200, after_count.text
+    # Inventory API stock remains the same as before the daily summary.
+    assert after_count.json()["items"][0]["expected_stock"] == before.json()["items"][0]["expected_stock"]
+
+
+def test_daily_summary_cash_is_used_for_cash_drawer_reconciliation(admin_api):
+    saved = admin_api.put(
+        "/api/finance/daily-sales-summary",
+        json={
+            "business_date": "2026-12-20",
+            "cash_sales": "70000",
+            "lipa_namba_sales": "30000",
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    close = admin_api.post(
+        "/api/finance/cash-reconciliation",
+        json={
+            "business_date": "2026-12-20",
+            "opening_cash": "10000",
+            "other_cash_in": "0",
+            "cash_expenses": "5000",
+            "actual_cash": "75000",
+        },
+    )
+    assert close.status_code == 201, close.text
+    result = close.json()
+    assert Decimal(str(result["cash_sales"])) == Decimal("70000.00")
+    assert Decimal(str(result["expected_cash"])) == Decimal("75000.00")
