@@ -63,7 +63,6 @@ def get_active_session(db: DbSession, for_update: bool = False):
     query = select(CountingSession).where(
         CountingSession.status.in_(list(ACTIVE_SESSION_STATUSES)),
         CountingSession.archived_at.is_(None),
-        CountingSession.events.any(CountEvent.count_mode == "CURRENT"),
     )
     if for_update:
         query = query.with_for_update()
@@ -94,6 +93,7 @@ def latest_completed_session(
         CountingSession.active_medicine_id == medicine_id,
         CountingSession.status == SessionStatus.COMPLETED.value,
         CountingSession.archived_at.is_(None),
+        CountingSession.events.any(CountEvent.count_mode == "CURRENT"),
     )
     if stock_audit_id is not None:
         session_query = session_query.where(CountingSession.stock_audit_id == stock_audit_id)
