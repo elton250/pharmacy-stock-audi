@@ -183,3 +183,45 @@ def test_lipa_namba_is_separate_and_cash_reconciliation_uses_cash_sales_automati
     assert Decimal(str(result["cash_sales"])) == Decimal("200.00")
     assert Decimal(str(result["expected_cash"])) == Decimal("45200.00")
     assert Decimal(str(result["variance"])) == Decimal("0.00")
+
+
+def test_cash_reconciliation_uses_cash_expenses_and_excludes_lipa_namba_expenses(admin_api):
+    cash_expense = admin_api.post(
+        "/api/finance/expenses",
+        json={
+            "category": "Transport",
+            "description": "Cash transport",
+            "amount": "12000",
+            "payment_method": "CASH",
+            "occurred_at": "2026-12-19T12:00:00+03:00",
+        },
+    )
+    lipa_expense = admin_api.post(
+        "/api/finance/expenses",
+        json={
+            "category": "Electricity",
+            "description": "Lipa Namba electricity",
+            "amount": "8000",
+            "payment_method": "LIPA_NAMBA",
+            "occurred_at": "2026-12-19T13:00:00+03:00",
+        },
+    )
+    assert cash_expense.status_code == 201, cash_expense.text
+    assert lipa_expense.status_code == 201, lipa_expense.text
+    assert cash_expense.json()["payment_method"] == "CASH"
+    assert lipa_expense.json()["payment_method"] == "LIPA_NAMBA"
+
+    close = admin_api.post(
+        "/api/finance/cash-reconciliation",
+        json={
+            "business_date": "2026-12-19",
+            "opening_cash": "50000",
+            "other_cash_in": "0",
+            "actual_cash": "38000",
+        },
+    )
+    assert close.status_code == 201, close.text
+    result = close.json()
+    assert Decimal(str(result["cash_expenses"])) == Decimal("12000.00")
+    assert Decimal(str(result["expected_cash"])) == Decimal("38000.00")
+    assert Decimal(str(result["variance"])) == Decimal("0.00")
