@@ -20,6 +20,7 @@ class ExpenseCreate(BaseModel):
     category:str=Field(min_length=1,max_length=100)
     description:str=Field(min_length=1,max_length=500)
     amount:Decimal=Field(ge=0,le=1_000_000_000)
+    payment_method: Literal["CASH", "LIPA_NAMBA"] = "CASH"
     occurred_at:datetime|None=None
 
 
@@ -29,7 +30,7 @@ class CashReconciliationCreate(BaseModel):
     business_date: Date
     opening_cash: Decimal = Field(ge=0, le=1_000_000_000)
     cash_sales: Decimal | None = Field(default=None, ge=0, le=1_000_000_000)
-    cash_expenses: Decimal = Field(ge=0, le=1_000_000_000)
+    cash_expenses: Decimal | None = Field(default=None, ge=0, le=1_000_000_000)
     other_cash_in: Decimal = Field(default=0, ge=0, le=1_000_000_000)
     actual_cash: Decimal = Field(ge=0, le=1_000_000_000)
     notes: str | None = Field(default=None, max_length=500)
