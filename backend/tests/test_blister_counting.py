@@ -112,3 +112,50 @@ def test_count_blister_rejects_out_of_range_confidence(monkeypatch, tmp_path):
 
     assert error.value.status_code == 502
     assert error.value.code == "vision_ai_invalid_response"
+
+
+def test_count_blister_rejects_string_uncertain_flag():
+    payload = {"choices": [{"message": {"content": json.dumps({
+        "visible_tablet_count": 8,
+        "confidence": 0.99,
+        "uncertain": "false",
+    })}}]}
+    with pytest.raises(ApiError) as error:
+        blister_counting._parse_result(payload, "test-model")
+    assert error.value.code == "vision_ai_invalid_response"
+
+
+def test_count_blister_rejects_boolean_confidence():
+    payload = {"choices": [{"message": {"content": json.dumps({
+        "visible_tablet_count": 8,
+        "confidence": True,
+        "uncertain": False,
+    })}}]}
+    with pytest.raises(ApiError) as error:
+        blister_counting._parse_result(payload, "test-model")
+    assert error.value.code == "vision_ai_invalid_response"
+
+
+def test_count_blister_rejects_unreasonable_tablet_count():
+    payload = {"choices": [{"message": {"content": json.dumps({
+        "visible_tablet_count": 10001,
+        "confidence": 0.99,
+        "uncertain": False,
+    })}}]}
+    with pytest.raises(ApiError) as error:
+        blister_counting._parse_result(payload, "test-model")
+    assert error.value.code == "vision_ai_invalid_response"
+
+
+def test_count_blister_normalizes_valid_response_without_coercion():
+    payload = {"choices": [{"message": {"content": json.dumps({
+        "visible_tablet_count": 9,
+        "confidence": 0.91,
+        "medicine_text": "Paracetamol 500mg",
+        "uncertain": False,
+        "notes": "Nine visible tablets",
+    })}}]}
+    result = blister_counting._parse_result(payload, "test-model")
+    assert result["visible_tablet_count"] == 9
+    assert result["uncertain"] is False
+    assert result["requires_human_confirmation"] is True
