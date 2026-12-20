@@ -199,10 +199,16 @@ def create_cash_reconciliation(
     if p.cash_sales is None:
         from app.config import get_settings
         local_day = func.date(func.timezone(get_settings().local_timezone, MedicineSale.occurred_at))
-        cash_sales = db.execute(
-            select(func.coalesce(func.sum(MedicineSale.quantity * MedicineSale.unit_price), 0))
-            .where(local_day == p.business_date, MedicineSale.payment_method == "CASH")
-        ).scalar_one()
+        daily_summary = db.execute(
+            select(DailySalesSummary).where(DailySalesSummary.business_date == p.business_date)
+        ).scalar_one_or_none()
+        if daily_summary is not None:
+            cash_sales = daily_summary.cash_sales
+        else:
+            cash_sales = db.execute(
+                select(func.coalesce(func.sum(MedicineSale.quantity * MedicineSale.unit_price), 0))
+                .where(local_day == p.business_date, MedicineSale.payment_method == "CASH")
+            ).scalar_one()
     else:
         cash_sales = p.cash_sales
     if p.cash_expenses is None:
