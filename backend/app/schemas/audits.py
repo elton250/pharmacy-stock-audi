@@ -11,6 +11,7 @@ class StockAuditCreate(BaseModel):
     audit_date: Optional[date] = None
     notes: Optional[str] = Field(default=None, max_length=1000)
     medicine_ids: list[int] = []
+    all_active_medicines: bool = False
 
 
 class AuditItemAdd(BaseModel):
