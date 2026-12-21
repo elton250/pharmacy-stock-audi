@@ -242,7 +242,12 @@ def create_audit(
     )
     db.add(audit)
     db.flush()
-    for medicine_id in dict.fromkeys(payload.medicine_ids):
+    medicine_ids = (
+        db.execute(select(Medicine.id).where(Medicine.is_active.is_(True)).order_by(Medicine.id)).scalars().all()
+        if payload.all_active_medicines
+        else payload.medicine_ids
+    )
+    for medicine_id in dict.fromkeys(medicine_ids):
         medicine = db.get(Medicine, medicine_id)
         if medicine is None:
             raise ApiError(404, f"Medicine {medicine_id} not found", "not_found")
@@ -260,7 +265,7 @@ def create_audit(
         entity_type="stock_audit",
         entity_id=audit.id,
         actor=user,
-        after={"code": code, "title": audit.title, "medicine_ids": payload.medicine_ids},
+        after={"code": code, "title": audit.title, "medicine_ids": medicine_ids, "all_active_medicines": payload.all_active_medicines},
         request=request,
     )
     db.commit()
