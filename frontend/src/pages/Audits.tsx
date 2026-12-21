@@ -295,7 +295,7 @@ function AuditDetail({
           <span className="mono muted">{audit.code}</span> <StatusBadge value={audit.status} />
           <h2 style={{ marginTop: 6 }}>{audit.title}</h2>
           <div className="muted">
-            Audit date: {audit.audit_date} · Initiated by {audit.initiator_username ?? '—'} ·{' '}
+            Audit date: {audit.audit_date} · Snapshot cutoff: {fmtDate(audit.created_at)} · Initiated by {audit.initiator_username ?? '—'} ·{' '}
             {audit.items.length} medicine(s)
           </div>
         </div>
