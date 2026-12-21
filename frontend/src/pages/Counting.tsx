@@ -144,7 +144,9 @@ export default function Counting() {
     }
     activeIdRef.current = id
     setActive(s)
-    setCountMode(draftModesRef.current[id] ?? (s.events.length ? s.events[s.events.length - 1].count_mode : "CURRENT"))
+    // Audit-linked sessions are physical CURRENT counts only; incoming stock
+    // must be recorded in Stock In and reconciled against the audit cutoff.
+    setCountMode(s.stock_audit_id ? "CURRENT" : (draftModesRef.current[id] ?? (s.events.length ? s.events[s.events.length - 1].count_mode : "CURRENT")))
     setLines(draftsRef.current[id] ?? [])
   }, [countMode])
 
@@ -848,16 +850,24 @@ function ActiveSession({
         <>
           <h2>Add count</h2>
           <div className="mb">
-            <div className="muted mb">Choose where every Manual, Barcode and Camera entry in this save will go:</div>
-            <div className="btn-row">
-              <button type="button" className={countMode === "CURRENT" ? "btn" : "btn btn-ghost"} onClick={() => onCountModeChange("CURRENT")} disabled={busy}>Current Items</button>
-              <button type="button" className={countMode === "NEW" ? "btn" : "btn btn-ghost"} onClick={() => onCountModeChange("NEW")} disabled={busy}>New Items</button>
-            </div>
-            <Alert kind={countMode === "NEW" ? "warning" : "info"}>
-              {countMode === "NEW"
-                ? "NEW ITEMS MODE: Manual, Barcode and Camera quantities are saved as received stock. They will increase New Items and will not be counted as Current Items."
-                : "CURRENT ITEMS MODE: Manual, Barcode and Camera quantities are saved as the physical stock currently on the shelf."}
-            </Alert>
+            {session.stock_audit_id ? (
+              <Alert kind="info">
+                MONTHLY AUDIT COUNT: Count the physical stock currently on the shelf only. Any delivery received during the audit must be recorded through Stock In; it will not change this audit's starting snapshot.
+              </Alert>
+            ) : (
+              <>
+                <div className="muted mb">Choose where every Manual, Barcode and Camera entry in this save will go:</div>
+                <div className="btn-row">
+                  <button type="button" className={countMode === "CURRENT" ? "btn" : "btn btn-ghost"} onClick={() => onCountModeChange("CURRENT")} disabled={busy}>Current Items</button>
+                  <button type="button" className={countMode === "NEW" ? "btn" : "btn btn-ghost"} onClick={() => onCountModeChange("NEW")} disabled={busy}>New Items</button>
+                </div>
+                <Alert kind={countMode === "NEW" ? "warning" : "info"}>
+                  {countMode === "NEW"
+                    ? "NEW ITEMS MODE: Manual, Barcode and Camera quantities are saved as received stock. They will increase New Items and will not be counted as Current Items."
+                    : "CURRENT ITEMS MODE: Manual, Barcode and Camera quantities are saved as the physical stock currently on the shelf."}
+                </Alert>
+              </>
+            )}
           </div>
           <Field label="USB barcode scanner — scan full-box here" hint="Connect the USB scanner, click this field once, then scan. Most USB scanners type the barcode and send Enter automatically; each successful scan adds one package.">
             <input ref={packageBarcodeInputRef} autoFocus aria-label="USB barcode scanner input" value={packageBarcode} onChange={e => setPackageBarcode(e.target.value)} onKeyDown={e => {
