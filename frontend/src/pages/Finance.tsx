@@ -100,7 +100,51 @@ export default function Finance({ mode }: { mode: Mode }) {
   </>}
   <Field label={mode==='stock-in'?'Purchase cost per base unit (TZS)':'Amount (TZS)'}><input type="number" min="0" step="0.01" value={price} onChange={e=>setPrice(e.target.value)} required/></Field>
   <Field label="Date and time"><input type="datetime-local" value={date} onChange={e=>setDate(e.target.value)} required/></Field>
-  </div><button className="btn" disabled={busy|| (mode!=='expenses'&&(!medicine||!quantity))}>{busy?'Saving…':'Save record'}</button></form></div></div>
+  </div><button className="btn" disabled={busy|| (mode!=='expenses'&&(!medicine||!quantity))}>{busy?'Saving…':'Save record'}</button></form></div>
+  {mode==='expenses'&&<ExpensesHistory />}
+  </div>
+}
+
+
+type ExpenseRow={id:number;category:string;description:string;amount:number|string;payment_method:string;occurred_at:string}
+
+function ExpensesHistory(){
+  const [rows,setRows]=useState<ExpenseRow[]>([])
+  const [start,setStart]=useState('')
+  const [end,setEnd]=useState('')
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState<string|null>(null)
+
+  async function load(){
+    setBusy(true);setError(null)
+    try{
+      const params=new URLSearchParams()
+      if(start)params.set('start',new Date(start+'T00:00:00').toISOString())
+      if(end)params.set('end',new Date(new Date(end+'T00:00:00').getTime()+86400000).toISOString())
+      const data=await api.get<ExpenseRow[]>('/api/finance/expenses'+(params.size?'?'+params.toString():''))
+      setRows(data)
+    }catch(e){setError(e instanceof Error?e.message:'Could not load expense history')}
+    finally{setBusy(false)}
+  }
+
+  useEffect(()=>{void load()},[start,end])
+
+  const total=rows.reduce((sum,row)=>sum+Number(row.amount||0),0)
+  return <section className="card">
+    <div className="page-header"><div><h2>Expense History</h2><p>Previously recorded operating expenses, newest first.</p></div><button type="button" className="btn btn-sm btn-ghost" onClick={()=>void load()} disabled={busy}>{busy?'Loading…':'Refresh'}</button></div>
+    <div className="grid grid-2 mb">
+      <Field label="From date"><input type="date" value={start} onChange={e=>setStart(e.target.value)}/></Field>
+      <Field label="To date"><input type="date" value={end} onChange={e=>setEnd(e.target.value)}/></Field>
+    </div>
+    {error&&<Alert kind="error">{error}</Alert>}
+    {busy?<p className="muted">Loading expense history…</p>:rows.length===0?<p className="muted">No expenses found for this period.</p>:<>
+      <div className="card mb"><div className="muted">TOTAL EXPENSES IN THIS PERIOD</div><h2>{fmt(total)} TZS</h2><div className="muted">{rows.length} record(s)</div></div>
+      <div className="table-wrap"><table><thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Payment</th><th>Amount (TZS)</th></tr></thead>
+        <tbody>{rows.map(row=><tr key={row.id}><td>{new Date(row.occurred_at).toLocaleString()}</td><td>{row.category}</td><td>{row.description}</td><td>{row.payment_method==='LIPA_NAMBA'?'Lipa Namba':'Cash'}</td><td><strong>{fmt(Number(row.amount))}</strong></td></tr>)}</tbody>
+        <tfoot><tr><th colSpan={4}>Total</th><th>{fmt(total)}</th></tr></tfoot>
+      </table></div>
+    </>}
+  </section>
 }
 
 
@@ -118,7 +162,26 @@ function DailySalesEntry(){
   const [notes,setNotes]=useState('')
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState<string|null>(null)
+  const [history,setHistory]=useState<Array<{date:string;transactions:number;units_sold:number;revenue:number;cash_revenue:number;lipa_namba_revenue:number}>>([])
+  const [historyBusy,setHistoryBusy]=useState(false)
+  const [historyError,setHistoryError]=useState<string|null>(null)
+  const [historyStart,setHistoryStart]=useState('')
+  const [historyEnd,setHistoryEnd]=useState('')
   const total=Number(cash||0)+Number(lipa||0)
+
+  async function loadHistory(){
+    setHistoryBusy(true);setHistoryError(null)
+    try{
+      const params=new URLSearchParams()
+      if(historyStart)params.set('start',new Date(historyStart+'T00:00:00').toISOString())
+      if(historyEnd)params.set('end',new Date(new Date(historyEnd+'T00:00:00').getTime()+86400000).toISOString())
+      const rows=await api.get<Array<{date:string;transactions:number;units_sold:number;revenue:number;cash_revenue:number;lipa_namba_revenue:number}>>('/api/finance/daily-sales'+(params.size?'?'+params.toString():''))
+      setHistory(rows)
+    }catch(e){setHistoryError(e instanceof Error?e.message:'Could not load sales history')}
+    finally{setHistoryBusy(false)}
+  }
+
+  useEffect(()=>{void loadHistory()},[historyStart,historyEnd])
 
   useEffect(()=>{
     let active=true
@@ -144,6 +207,7 @@ function DailySalesEntry(){
         business_date:businessDate,cash_sales:Number(cash),lipa_namba_sales:Number(lipa),notes:notes||null
       })
       show('Daily sales saved')
+      await loadHistory()
     }catch(err){setError(err instanceof Error?err.message:'Could not save daily sales')}
     finally{setBusy(false)}
   }
@@ -161,5 +225,19 @@ function DailySalesEntry(){
       <div className="card mb"><div className="muted">TOTAL SALES</div><h2>{fmt(total)} TZS</h2><div className="muted">Cash + Lipa Namba. Lipa Namba is not included in physical drawer cash.</div></div>
       <button className="btn" disabled={busy}>{busy?'Saving…':'Save daily sales'}</button>
     </form></div>
+    <div className="card">
+      <div className="page-header"><div><h2>Sales History</h2><p>Daily cash and Lipa Namba totals, newest first.</p></div><button type="button" className="btn btn-sm btn-ghost" onClick={()=>void loadHistory()} disabled={historyBusy}>{historyBusy?'Loading…':'Refresh'}</button></div>
+      <div className="grid grid-2 mb">
+        <Field label="From date"><input type="date" value={historyStart} onChange={e=>setHistoryStart(e.target.value)}/></Field>
+        <Field label="To date"><input type="date" value={historyEnd} onChange={e=>setHistoryEnd(e.target.value)}/></Field>
+      </div>
+      {historyError&&<Alert kind="error">{historyError}</Alert>}
+      {historyBusy?<p className="muted">Loading sales history…</p>:history.length===0?<p className="muted">No sales records found for this period.</p>:<>
+        <div className="table-wrap"><table><thead><tr><th>Date</th><th>Cash (TZS)</th><th>Lipa Namba (TZS)</th><th>Total (TZS)</th></tr></thead>
+          <tbody>{history.map(row=><tr key={row.date}><td>{new Date(row.date+'T00:00:00').toLocaleDateString()}</td><td>{fmt(row.cash_revenue)}</td><td>{fmt(row.lipa_namba_revenue)}</td><td><strong>{fmt(row.revenue)}</strong></td></tr>)}</tbody>
+          <tfoot><tr><th>Total</th><th>{fmt(history.reduce((sum,row)=>sum+Number(row.cash_revenue||0),0))}</th><th>{fmt(history.reduce((sum,row)=>sum+Number(row.lipa_namba_revenue||0),0))}</th><th>{fmt(history.reduce((sum,row)=>sum+Number(row.revenue||0),0))}</th></tr></tfoot>
+        </table></div>
+      </>}
+    </div>
   </div>
 }
