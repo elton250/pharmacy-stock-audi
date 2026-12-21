@@ -2,13 +2,13 @@
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import func, select, text
+from sqlalchemy import case, func, select, text
 from sqlalchemy.orm import Session as DbSession
 
 from app.database import utcnow
 from app.errors import ApiError
 from app.models.audits import StockAudit, StockAuditItem, StockAuditStatus, VarianceClassification
-from app.models.inventory import InventoryTransaction, TransactionType
+from app.models.inventory import SIGN, InventoryTransaction, TransactionType
 from app.models.counting import (
     CountEvent,
     CountingSession,
@@ -166,7 +166,7 @@ def sync_audit_item_for_medicine(db: DbSession, session_row: CountingSession) ->
             medicine_id=session_row.active_medicine_id,
         )
         db.add(item)
-    item.expected_stock = expected_stock(db, session_row.active_medicine_id)
+    # Preserve the expected-stock snapshot captured when the audit began.
     physical = physical_stock_from_completed_counts(
         db, session_row.active_medicine_id, stock_audit_id=audit.id
     )
@@ -177,9 +177,30 @@ def sync_audit_item_for_medicine(db: DbSession, session_row: CountingSession) ->
         item.variance = None
         item.classification = VarianceClassification.UNCOUNTED.value
     else:
-        item.physical_stock = physical
-        item.variance = physical - item.expected_stock
-        item.classification = classify_variance(physical, item.expected_stock).value
+        count_at = db.execute(
+            select(func.max(CountEvent.created_at)).where(
+                CountEvent.session_id == session_row.id,
+                CountEvent.count_mode == "CURRENT",
+            )
+        ).scalar_one_or_none()
+        adjusted_physical = physical
+        if count_at is not None and audit.created_at is not None:
+            positive_types = [kind.name for kind, sign in SIGN.items() if sign == 1]
+            signed_movement = case(
+                (InventoryTransaction.transaction_type.in_(positive_types), InventoryTransaction.quantity),
+                else_=-InventoryTransaction.quantity,
+            )
+            net_after_cutoff = db.execute(
+                select(func.coalesce(func.sum(signed_movement), 0)).where(
+                    InventoryTransaction.medicine_id == session_row.active_medicine_id,
+                    InventoryTransaction.occurred_at > audit.created_at,
+                    InventoryTransaction.occurred_at <= count_at,
+                )
+            ).scalar_one()
+            adjusted_physical = physical - Decimal(str(net_after_cutoff))
+        item.physical_stock = adjusted_physical
+        item.variance = adjusted_physical - item.expected_stock
+        item.classification = classify_variance(adjusted_physical, item.expected_stock).value
     # Identity: `counted_by` is the person who counted (operator of the count
     # event that produced the physical stock); `reviewed_by` is the person who
     # approved the session. They are different people by policy, so the
