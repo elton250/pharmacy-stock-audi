@@ -16,7 +16,6 @@ from app.models.counting import (
     SessionStatus,
 )
 from app.models.users import User
-from app.services.stock import expected_stock
 
 ACTIVE_SESSION_STATUSES = {SessionStatus.DRAFT.value, SessionStatus.IN_PROGRESS.value, SessionStatus.PENDING_REVIEW.value}
 
