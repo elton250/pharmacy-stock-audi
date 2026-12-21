@@ -148,6 +148,8 @@ def _refresh_item(db: DbSession, item: StockAuditItem) -> None:
     )
     if period_start is not None:
         received_query = received_query.where(InventoryTransaction.occurred_at > period_start)
+    if current_audit is not None and current_audit.created_at is not None:
+        received_query = received_query.where(InventoryTransaction.occurred_at <= current_audit.created_at)
     item.new_items = Decimal(str(db.execute(received_query).scalar_one()))
     item.total_items = item.old_items + item.new_items
     physical = physical_stock_from_completed_counts(db, item.medicine_id, stock_audit_id=item.stock_audit_id)
