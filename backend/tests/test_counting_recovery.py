@@ -319,7 +319,7 @@ def test_cancelling_an_archived_session_is_rejected(api):
     session = api.post("/api/counting/sessions", json={"medicine_id": med1["id"]}).json()
     api.post(f"/api/counting/sessions/{session['id']}/cancel")
     api.post("/api/auth/logout")
-    login(api, "pharma1", "pharmapass123")
+    login(api, "admin", "adminpass123")
     api.post(f"/api/counting/sessions/{session['id']}/archive", json={"reason": "duplicate"})
 
     resp = api.post(f"/api/counting/sessions/{session['id']}/cancel")
