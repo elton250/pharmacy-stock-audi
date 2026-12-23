@@ -107,7 +107,7 @@ def test_cancelled_session_is_hidden_from_normal_list_and_archived(api):
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["archived_at"] is not None
-    assert body["archived_by_username"] == "pharma1"
+    assert body["archived_by_username"] == "admin"
     assert body["archive_reason"] == "Accidental duplicate session"
 
     listed = api.get("/api/counting/sessions").json()
