@@ -1,5 +1,4 @@
-// Typed API client with cookie sessions + CSRF double-submit.
-
+// Typed API client with cookie sessions + CSRF double-submit.\n\nconst API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\\/+$/, '')\n
 export class ApiError extends Error {
   status: number
   code: string
@@ -26,7 +25,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   let res: Response
   try {
-    res = await fetch(path, {
+    res = await fetch(`${API_BASE_URL}${path}`,
       method,
       headers,
       credentials: 'include',
