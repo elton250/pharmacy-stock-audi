@@ -288,6 +288,12 @@ function AuditDetail({
   onLoadLinkable: () => void
   sessions: CountingSessionOut[]
 }) {
+  const countedItems = audit.items.filter((item) => item.physical_stock !== null && item.physical_stock !== undefined)
+  const shortageItems = audit.items.filter((item) => Number(item.variance ?? 0) < 0)
+  const surplusItems = audit.items.filter((item) => Number(item.variance ?? 0) > 0)
+  const totalExpected = audit.items.reduce((sum, item) => sum + Number(item.expected_stock ?? 0), 0)
+  const totalPhysical = countedItems.reduce((sum, item) => sum + Number(item.physical_stock ?? 0), 0)
+  const totalVariance = audit.items.reduce((sum, item) => sum + Number(item.variance ?? 0), 0)
   return (
     <div className="card">
       <div className="flex" style={{ justifyContent: 'space-between' }}>
@@ -306,15 +312,25 @@ function AuditDetail({
         )}
       </div>
 
-      <h2 className="mt">Audit-period sales summary</h2>
-      <p className="muted">Sales from after the previous completed audit through this audit date. Present Cash is before expenses.</p>
+      <h2 className="mt">Monthly audit overview</h2>
+      <div className="grid grid-3">
+        <div className="card"><div className="muted">Medicines in audit</div><strong>{audit.items.length}</strong></div>
+        <div className="card"><div className="muted">Physically counted</div><strong>{countedItems.length} / {audit.items.length}</strong></div>
+        <div className="card"><div className="muted">Shortage / Surplus</div><strong>{shortageItems.length} / {surplusItems.length}</strong></div>
+        <div className="card"><div className="muted">Expected stock (units)</div><strong>{fmt(totalExpected)}</strong></div>
+        <div className="card"><div className="muted">Physical at cutoff (units)</div><strong>{fmt(totalPhysical)}</strong></div>
+        <div className="card"><div className="muted">Net variance (units)</div><strong>{totalVariance > 0 ? '+' : ''}{fmt(totalVariance)}</strong></div>
+      </div>
+      <h2 className="mt">Audit-period financial summary</h2>
+      <p className="muted">Sales recorded from after the previous completed audit through this audit date. Mobile-money sales are kept separate from cash sales.</p>
       <div className="grid grid-3">
         <div className="card"><div className="muted">Cash sales</div><strong>{fmt(audit.cash_sales)}</strong></div>
         <div className="card"><div className="muted">Lipa Namba sales</div><strong>{fmt(audit.lipa_namba_sales)}</strong></div>
-        <div className="card"><div className="muted">Present Cash (total sales)</div><strong>{fmt(audit.present_cash)}</strong></div>
+        <div className="card"><div className="muted">Total sales</div><strong>{fmt(audit.cash_sales + audit.lipa_namba_sales)}</strong></div>
       </div>
-      <p className="muted">Expenses in this period: {fmt(audit.period_expenses)}. Expenses are not deducted from Present Cash.</p>
+      <p className="muted">Recorded operating expenses: {fmt(audit.period_expenses)}. Total sales are not the same as cash physically available; opening cash, withdrawals and payment-method-specific expenses must be reconciled separately.</p>
       <h2 className="mt">Variance report</h2>
+      <p className="muted">Negative variance means shortage; positive variance means surplus. The unaccounted difference is not automatically treated as a confirmed sale or financial loss.</p>
       <div className="table-wrap">
         <table>
           <thead>
@@ -324,7 +340,7 @@ function AuditDetail({
               <th>New</th>
               <th>Total</th>
               <th>Physical at cutoff</th>
-              <th>Sold</th>
+              <th>Unaccounted difference</th>
               <th>Expected</th>
               <th>Variance</th>
               <th>Class</th>
