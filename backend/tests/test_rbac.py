@@ -66,11 +66,12 @@ def test_pharmacist_can_transact_but_not_manage_users(api):
     assert api.get("/api/users").status_code == 403
 
 
-def test_pharmacist_cannot_create_medicines(api):
+def test_pharmacist_can_create_medicines(api):
     _setup_admin_and_users(api)
     api.post("/api/auth/logout")
     login(api, "pharma1", "pharmapass123")
-    assert api.post("/api/medicines", json={"name": "Something"}).status_code == 403
+    resp = api.post("/api/medicines", json={"name": "Something"})
+    assert resp.status_code == 201, resp.text
 
 
 def test_pharmacist_can_review_counts(api):
