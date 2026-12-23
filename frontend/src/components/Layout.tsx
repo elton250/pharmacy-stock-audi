@@ -4,30 +4,42 @@ import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
 import type { VisionStatus } from '../lib/types'
 
-const NAV: { to: string; label: string; perm?: string; needsVision?: boolean }[] = [
-  { to: '/', label: 'Dashboard' },
-  { to: '/scan', label: 'Scan', perm: 'medicine:view' },
-  { to: '/vision', label: 'Vision Scan', perm: 'medicine:view', needsVision: true },
-  { to: '/counting', label: 'Static Counting', perm: 'count:perform' },
-  { to: '/medicines', label: 'Medicines', perm: 'medicine:view' },
-  { to: '/inventory', label: 'Inventory', perm: 'inventory:view' },
-  { to: '/stock-in', label: 'Stock In', perm: 'inventory:transact' },
-  { to: '/sales', label: 'Sales', perm: 'inventory:transact' },
-  { to: '/expenses', label: 'Expenses', perm: 'inventory:transact' },
-  { to: '/audits', label: 'Stock Audits', perm: 'audit:view' },
-  { to: '/reports', label: 'Reports', perm: 'report:view' },
-  { to: '/users', label: 'Users', perm: 'user:manage' },
-  { to: '/audit-logs', label: 'Audit Log', perm: 'auditlog:view' },
+type NavItem = { to: string; label: string; perm?: string; needsVision?: boolean }
+type NavGroup = { title: string; items: NavItem[] }
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    title: 'DAILY OPERATIONS',
+    items: [
+      { to: '/scan', label: 'Scan', perm: 'medicine:view' },
+      { to: '/vision', label: 'Vision Scan', perm: 'medicine:view', needsVision: true },
+      { to: '/medicines', label: 'Medicine Catalogue', perm: 'medicine:view' },
+      { to: '/inventory', label: 'Inventory', perm: 'inventory:view' },
+      { to: '/stock-in', label: 'Stock In', perm: 'inventory:transact' },
+      { to: '/sales', label: 'Daily Sales', perm: 'inventory:transact' },
+      { to: '/expenses', label: 'Daily Expenses', perm: 'inventory:transact' },
+      { to: '/counting', label: 'Continuous Counting', perm: 'count:perform' },
+    ],
+  },
+  {
+    title: 'MONTHLY STOCK AUDIT',
+    items: [
+      { to: '/audits', label: 'Monthly Audit Workspace', perm: 'audit:view' },
+    ],
+  },
+  {
+    title: 'REPORTS & ADMIN',
+    items: [
+      { to: '/reports', label: 'Reports', perm: 'report:view' },
+      { to: '/users', label: 'Users', perm: 'user:manage' },
+      { to: '/audit-logs', label: 'Audit Log', perm: 'auditlog:view' },
+    ],
+  },
 ]
 
 export default function Layout() {
   const { user, can, logout } = useAuth()
   const navigate = useNavigate()
-
-  // The vision feature is only offered when the backend confirms that it is
-  // enabled. A backend that does not know the feature (404), a backend with
-  // the feature disabled and an unreachable backend all hide the entry —
-  // it fails closed, so nobody is offered something that cannot work.
   const [visionAvailable, setVisionAvailable] = useState(false)
 
   useEffect(() => {
@@ -46,7 +58,6 @@ export default function Layout() {
     }
   }, [can])
 
-  // Derived during render so that a permission change alone can hide the entry.
   const showVision = can('medicine:view') && visionAvailable
 
   const handleLogout = async () => {
@@ -64,14 +75,30 @@ export default function Layout() {
             <div className="brand-sub">Stock Auditing System</div>
           </div>
         </div>
-        <nav>
-          {NAV.filter((item) => !item.perm || can(item.perm))
-            .filter((item) => !item.needsVision || showVision)
-            .map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.to === '/'} className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
-              {item.label}
-            </NavLink>
-          ))}
+        <nav className="sidebar-nav">
+          <NavLink to="/" end className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}>
+            Dashboard
+          </NavLink>
+          {NAV_GROUPS.map((group) => {
+            const visibleItems = group.items
+              .filter((item) => !item.perm || can(item.perm))
+              .filter((item) => !item.needsVision || showVision)
+            if (!visibleItems.length) return null
+            return (
+              <section className="nav-group" key={group.title}>
+                <div className="nav-group-title">{group.title}</div>
+                {visibleItems.map((item) => (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
+                  >
+                    {item.label}
+                  </NavLink>
+                ))}
+              </section>
+            )
+          })}
         </nav>
         <div className="sidebar-footer">
           <div className="user-chip">
