@@ -25,7 +25,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   let res: Response
   try {
-    res = await fetch(`${API_BASE_URL}${path}`,
+    res = await fetch(`${API_BASE_URL}${path}`, {
       method,
       headers,
       credentials: 'include',
@@ -66,7 +66,7 @@ async function requestForm<T>(method: string, path: string, form: FormData): Pro
   }
   let res: Response
   try {
-    res = await fetch(path, {
+    res = await fetch(`${API_BASE_URL}${path}`, {
       method,
       headers,
       credentials: 'include',
