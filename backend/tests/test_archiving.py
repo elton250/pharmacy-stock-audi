@@ -98,9 +98,9 @@ def test_cancelled_session_is_hidden_from_normal_list_and_archived(api):
     assert listed["total"] == 1
     assert listed["items"][0]["id"] == session["id"]
 
-    # … but a manager can archive them to remove them from the normal view.
+    # … but only an administrator can archive them from the normal view.
     api.post("/api/auth/logout")
-    login(api, "pharma1", "pharmapass123")
+    login(api, "admin", "adminpass123")
     resp = api.post(
         f"/api/counting/sessions/{session['id']}/archive", json={"reason": "Accidental duplicate session"}
     )
@@ -144,7 +144,7 @@ def test_completed_session_cannot_be_archived(api):
     _count(api, session["id"])
     api.post(f"/api/counting/sessions/{session['id']}/submit")
     api.post("/api/auth/logout")
-    login(api, "pharma1", "pharmapass123")
+    login(api, "admin", "adminpass123")
     api.post(f"/api/counting/sessions/{session['id']}/review", json={"decision": "APPROVED"})
 
     resp = api.post(
@@ -158,7 +158,7 @@ def test_active_session_cannot_be_archived(api):
     med1, _ = _bootstrap(api)
     session = api.post("/api/counting/sessions", json={"medicine_id": med1["id"]}).json()
     api.post("/api/auth/logout")
-    login(api, "pharma1", "pharmapass123")
+    login(api, "admin", "adminpass123")
     resp = api.post(
         f"/api/counting/sessions/{session['id']}/archive", json={"reason": "should be rejected"}
     )
@@ -171,7 +171,7 @@ def test_unarchive_restores_the_session(api):
     session = api.post("/api/counting/sessions", json={"medicine_id": med1["id"]}).json()
     api.post(f"/api/counting/sessions/{session['id']}/cancel")
     api.post("/api/auth/logout")
-    login(api, "pharma1", "pharmapass123")
+    login(api, "admin", "adminpass123")
     api.post(f"/api/counting/sessions/{session['id']}/archive", json={"reason": "duplicate"})
 
     resp = api.post(f"/api/counting/sessions/{session['id']}/unarchive")
@@ -188,7 +188,7 @@ def test_archived_cancelled_session_is_preserved_and_excluded_from_stock(api):
     _count(api, session["id"], 100)
     api.post(f"/api/counting/sessions/{session['id']}/cancel")
     api.post("/api/auth/logout")
-    login(api, "pharma1", "pharmapass123")
+    login(api, "admin", "adminpass123")
     api.post(f"/api/counting/sessions/{session['id']}/archive", json={"reason": "duplicate"})
 
     # The session and its events are still stored …
@@ -207,7 +207,7 @@ def test_archive_is_written_to_the_audit_log(api):
     session = api.post("/api/counting/sessions", json={"medicine_id": med1["id"]}).json()
     api.post(f"/api/counting/sessions/{session['id']}/cancel")
     api.post("/api/auth/logout")
-    login(api, "pharma1", "pharmapass123")
+    login(api, "admin", "adminpass123")
     api.post(f"/api/counting/sessions/{session['id']}/archive", json={"reason": "duplicate"})
 
     # auditlog:view is administrator-only
@@ -218,4 +218,4 @@ def test_archive_is_written_to_the_audit_log(api):
     entry = logs["items"][0]
     assert entry["entity_type"] == "counting_session"
     assert str(entry["entity_id"]) == str(session["id"])
-    assert entry["actor_username"] == "pharma1"
+    assert entry["actor_username"] == "admin"
