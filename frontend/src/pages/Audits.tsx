@@ -291,9 +291,6 @@ function AuditDetail({
   const countedItems = audit.items.filter((item) => item.physical_stock !== null && item.physical_stock !== undefined)
   const shortageItems = audit.items.filter((item) => Number(item.variance ?? 0) < 0)
   const surplusItems = audit.items.filter((item) => Number(item.variance ?? 0) > 0)
-  const totalExpected = audit.items.reduce((sum, item) => sum + Number(item.expected_stock ?? 0), 0)
-  const totalPhysical = countedItems.reduce((sum, item) => sum + Number(item.physical_stock ?? 0), 0)
-  const totalVariance = audit.items.reduce((sum, item) => sum + Number(item.variance ?? 0), 0)
   return (
     <div className="card">
       <div className="flex" style={{ justifyContent: 'space-between' }}>
@@ -316,10 +313,9 @@ function AuditDetail({
       <div className="grid grid-3">
         <div className="card"><div className="muted">Medicines in audit</div><strong>{audit.items.length}</strong></div>
         <div className="card"><div className="muted">Physically counted</div><strong>{countedItems.length} / {audit.items.length}</strong></div>
-        <div className="card"><div className="muted">Shortage / Surplus</div><strong>{shortageItems.length} / {surplusItems.length}</strong></div>
-        <div className="card"><div className="muted">Expected stock (units)</div><strong>{fmt(totalExpected)}</strong></div>
-        <div className="card"><div className="muted">Physical at cutoff (units)</div><strong>{fmt(totalPhysical)}</strong></div>
-        <div className="card"><div className="muted">Net variance (units)</div><strong>{totalVariance > 0 ? '+' : ''}{fmt(totalVariance)}</strong></div>
+        <div className="card"><div className="muted">Shortage medicines</div><strong>{shortageItems.length}</strong></div>
+        <div className="card"><div className="muted">Surplus medicines</div><strong>{surplusItems.length}</strong></div>
+        <div className="card"><div className="muted">Not yet counted</div><strong>{audit.items.length - countedItems.length}</strong></div>
       </div>
       <h2 className="mt">Audit-period financial summary</h2>
       <p className="muted">Sales recorded from after the previous completed audit through this audit date. Mobile-money sales are kept separate from cash sales.</p>
