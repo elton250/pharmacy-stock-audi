@@ -202,7 +202,13 @@ export default function Users() {
                               email: u.email ?? '',
                               is_active: u.is_active,
                               password: '',
-                              role_names: u.roles.map((r) => r.name),
+                              role_names: [
+                                u.roles.some((r) => r.name === 'administrator')
+                                  ? 'administrator'
+                                  : u.roles.some((r) => r.name === 'pharmacist')
+                                    ? 'pharmacist'
+                                    : u.roles[0]?.name ?? 'pharmacist',
+                              ],
                             })
                           }}
                         >
