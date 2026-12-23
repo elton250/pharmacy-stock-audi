@@ -235,7 +235,7 @@ function RolePicker({
     <div className="field">
       <span className="field-label">Roles</span>
       <div className="flex">
-        {roles.map((r) => {
+        {roles.filter((r) => r.name === 'administrator' || r.name === 'pharmacist').map((r) => {
           const on = selected.includes(r.name)
           return (
             <label key={r.id} className={`badge ${on ? 'badge-info' : 'badge-muted'}`} style={{ cursor: 'pointer', padding: '6px 12px' }}>
