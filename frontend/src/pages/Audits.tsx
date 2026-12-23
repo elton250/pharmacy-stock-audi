@@ -326,7 +326,7 @@ function AuditDetail({
       <div className="grid grid-3">
         <div className="card"><div className="muted">Cash sales</div><strong>{fmt(audit.cash_sales)}</strong></div>
         <div className="card"><div className="muted">Lipa Namba sales</div><strong>{fmt(audit.lipa_namba_sales)}</strong></div>
-        <div className="card"><div className="muted">Total sales</div><strong>{fmt(audit.cash_sales + audit.lipa_namba_sales)}</strong></div>
+        <div className="card"><div className="muted">Total sales</div><strong>{fmt(Number(audit.cash_sales) + Number(audit.lipa_namba_sales))}</strong></div>
       </div>
       <p className="muted">Recorded operating expenses: {fmt(audit.period_expenses)}. Total sales are not the same as cash physically available; opening cash, withdrawals and payment-method-specific expenses must be reconciled separately.</p>
       <h2 className="mt">Variance report</h2>
