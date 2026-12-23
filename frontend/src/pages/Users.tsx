@@ -20,7 +20,7 @@ export default function Users() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [creating, setCreating] = useState(false)
-  const [form, setForm] = useState({ username: '', password: '', full_name: '', email: '', role_names: ['stock_counter'] as string[] })
+  const [form, setForm] = useState({ username: '', password: '', full_name: '', email: '', role_names: ['pharmacist'] as string[] })
   const [editing, setEditing] = useState<UserOut | null>(null)
   const [editForm, setEditForm] = useState({ full_name: '', email: '', is_active: true, password: '', role_names: [] as string[] })
   const [confirm, setConfirm] = useState<null | { title: string; message: string; action: () => Promise<void> }>(null)
@@ -52,7 +52,7 @@ export default function Users() {
       await api.post('/api/users', form)
       show('User created')
       setCreating(false)
-      setForm({ username: '', password: '', full_name: '', email: '', role_names: ['stock_counter'] })
+      setForm({ username: '', password: '', full_name: '', email: '', role_names: ['pharmacist'] })
       await load()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create user')
