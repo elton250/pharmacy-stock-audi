@@ -1,4 +1,7 @@
-// Typed API client with cookie sessions + CSRF double-submit.\n\nconst API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\\/+$/, '')\n
+// Typed API client with cookie sessions + CSRF double-submit.
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '')
+
 export class ApiError extends Error {
   status: number
   code: string
