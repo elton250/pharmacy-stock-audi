@@ -14,7 +14,8 @@ PERMISSIONS: dict[str, str] = {
     "count:manage": "Archive, cancel or remove accidental/duplicate counting sessions",
     "audit:view": "View physical stock audits and variances",
     "audit:initiate": "Initiate physical stock audits",
-    "audit:manage": "Manage and complete physical stock audits",
+    "audit:complete": "Complete an audit after all linked sessions are closed",
+    "audit:manage": "Cancel or administratively manage physical stock audits",
     "report:view": "View stock and variance reports",
     "auditlog:view": "View the system audit log",
     "settings:manage": "Configure system settings",
@@ -24,16 +25,21 @@ ALL_PERMISSIONS = sorted(PERMISSIONS.keys())
 
 DEFAULT_ROLES: dict[str, list[str]] = {
     "administrator": ALL_PERMISSIONS,
+    # Pharmacists can run daily operations and complete normal audits, but
+    # cannot archive counting sessions, cancel another worker's session,
+    # cancel audits, manage users, or access administrative audit-log controls.
     "pharmacist": [
         "medicine:view",
+        "medicine:manage",
+        "barcode:manage",
+        "package:manage",
         "inventory:view",
         "inventory:transact",
         "count:perform",
         "count:review",
-        "count:manage",
         "audit:view",
         "audit:initiate",
-        "audit:manage",
+        "audit:complete",
         "report:view",
     ],
     "stock_counter": [
@@ -56,7 +62,7 @@ def user_has_permission(user: User, code: str) -> bool:
 
 
 def ensure_roles_and_permissions(db) -> None:
-    """Idempotently create permission and role rows."""
+    """Idempotently synchronize built-in roles and their least-privilege permissions."""
     existing = {p.code for p in db.query(Permission).all()}
     for code, description in PERMISSIONS.items():
         if code not in existing:
@@ -75,6 +81,10 @@ def ensure_roles_and_permissions(db) -> None:
             role = Role(name=role_name, description=f"Default role: {role_name}")
             db.add(role)
             db.flush()
+        allowed = set(codes)
+        # Replace (rather than only append) built-in role permissions. This
+        # removes legacy over-privileged grants from existing pharmacist users.
+        role.permissions[:] = [p for p in role.permissions if p.code in allowed]
         current = {p.code for p in role.permissions}
         for code in codes:
             if code not in current:
