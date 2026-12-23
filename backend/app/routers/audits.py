@@ -383,7 +383,7 @@ def complete_audit(
     audit_id: int,
     request: Request,
     db: DbSession = Depends(get_db),
-    user: User = Depends(require_permission("audit:manage")),
+    user: User = Depends(require_permission("audit:complete")),
 ):
     audit = db.get(StockAudit, audit_id)
     if audit is None:
