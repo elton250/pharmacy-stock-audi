@@ -62,7 +62,7 @@ describe('navigation: the vision entry follows the backend', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalled())
     expect(screen.queryByRole('link', { name: /vision scan/i })).not.toBeInTheDocument()
     // the rest of the navigation stays untouched
-    expect(screen.getByRole('link', { name: /^medicines$/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /^medicine catalogue$/i })).toBeInTheDocument()
   })
 
   it('is hidden when the backend cannot be reached', async () => {

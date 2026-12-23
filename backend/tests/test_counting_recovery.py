@@ -187,7 +187,7 @@ def test_resume_of_an_archived_session_is_rejected(api):
     session = api.post("/api/counting/sessions", json={"medicine_id": med1["id"]}).json()
     api.post(f"/api/counting/sessions/{session['id']}/cancel")
     api.post("/api/auth/logout")
-    login(api, "pharma1", "pharmapass123")
+    login(api, "admin", "adminpass123")
     api.post(f"/api/counting/sessions/{session['id']}/archive", json={"reason": "duplicate"})
 
     resp = api.post(f"/api/counting/sessions/{session['id']}/resume")
@@ -249,12 +249,12 @@ def test_manager_can_cancel_a_session_created_by_someone_else(api):
     session = api.post("/api/counting/sessions", json={"medicine_id": med1["id"]}).json()
 
     api.post("/api/auth/logout")
-    login(api, "pharma1", "pharmapass123")  # pharmacist holds count:manage
+    login(api, "admin", "adminpass123")  # only administrator holds count:manage
     resp = api.post(f"/api/counting/sessions/{session['id']}/cancel")
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["status"] == "CANCELLED"
-    assert body["cancelled_by_username"] == "pharma1"
+    assert body["cancelled_by_username"] == "admin"
 
     # …and the system is unblocked again.
     api.post("/api/auth/logout")
@@ -319,7 +319,7 @@ def test_cancelling_an_archived_session_is_rejected(api):
     session = api.post("/api/counting/sessions", json={"medicine_id": med1["id"]}).json()
     api.post(f"/api/counting/sessions/{session['id']}/cancel")
     api.post("/api/auth/logout")
-    login(api, "pharma1", "pharmapass123")
+    login(api, "admin", "adminpass123")
     api.post(f"/api/counting/sessions/{session['id']}/archive", json={"reason": "duplicate"})
 
     resp = api.post(f"/api/counting/sessions/{session['id']}/cancel")

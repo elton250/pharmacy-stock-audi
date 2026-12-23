@@ -67,9 +67,12 @@ def test_delete_barcode(admin_api):
     assert resp.json()["found"] is False
 
 
-def test_barcode_manage_restricted_to_authorized(pharmacist_api):
-    # pharmacist lacks barcode:manage
+def test_pharmacist_can_manage_barcodes(pharmacist_api):
+    # Pharmacists register new medicine barcodes during daily operations.
+    medicine = pharmacist_api.post("/api/medicines", json=FIXTURE_MEDICINE)
+    assert medicine.status_code == 201, medicine.text
     resp = pharmacist_api.post(
-        "/api/medicines/1/barcodes", json={"barcode": "1234567890123"}
+        f"/api/medicines/{medicine.json()['id']}/barcodes",
+        json={"barcode": "1234567890123"},
     )
-    assert resp.status_code == 403
+    assert resp.status_code == 201, resp.text

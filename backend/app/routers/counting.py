@@ -312,6 +312,12 @@ def submit_count(
     require_session_status(row, SessionStatus.IN_PROGRESS)
     if row.created_by != user.id:
         raise ApiError(403, "Only the session creator can record counts", "not_session_creator")
+    if row.stock_audit_id is not None and payload.count_mode == "NEW":
+        raise ApiError(
+            422,
+            "Audit-linked sessions count CURRENT physical stock only. Record deliveries through Stock In.",
+            "audit_current_only",
+        )
 
     # Idempotency: return the existing event when the key was already used.
     existing = db.execute(

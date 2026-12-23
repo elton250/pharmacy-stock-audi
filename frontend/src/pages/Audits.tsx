@@ -21,6 +21,7 @@ export default function Audits() {
   const [medSearch, setMedSearch] = useState('')
   const [medResults, setMedResults] = useState<MedicineOut[]>([])
   const [selectedMeds, setSelectedMeds] = useState<MedicineOut[]>([])
+  const [allActiveMedicines, setAllActiveMedicines] = useState(true)
 
   // Link session form
   const [sessions, setSessions] = useState<CountingSessionOut[]>([])
@@ -65,13 +66,15 @@ export default function Audits() {
       const audit = await api.post<StockAuditOut>('/api/audits', {
         title,
         notes: notes || null,
-        medicine_ids: selectedMeds.map((m) => m.id),
+        medicine_ids: allActiveMedicines ? [] : selectedMeds.map((m) => m.id),
+        all_active_medicines: allActiveMedicines,
       })
       show(`Audit ${audit.code} created`)
       setCreating(false)
       setTitle('')
       setNotes('')
       setSelectedMeds([])
+      setAllActiveMedicines(true)
       await load()
       await openAudit(audit.id)
     } catch (err) {
@@ -133,12 +136,12 @@ export default function Audits() {
       )}
       <div className="page-header">
         <div>
-          <h1>Physical Stock Audits</h1>
-          <p>Expected stock comes from recorded movements; physical stock from reviewed counts. Variances are reported, never auto-corrected.</p>
+          <h1>Monthly Stock Audits</h1>
+          <p>Each audit freezes expected stock at its start. Physical counts are reconciled to that cutoff, while later Stock In movements remain in live inventory. Continuous counting sessions stay separate.</p>
         </div>
         {can('audit:initiate') && (
           <button className="btn" onClick={() => setCreating((c) => !c)}>
-            {creating ? 'Close form' : '+ New audit'}
+            {creating ? 'Close form' : '+ New monthly audit'}
           </button>
         )}
       </div>
@@ -147,18 +150,29 @@ export default function Audits() {
 
       {creating && (
         <div className="card">
-          <h2>Initiate stock audit</h2>
+          <h2>Initiate monthly stock audit</h2>
+            <p className="muted">The system captures expected stock at this moment. Stock In and other movements recorded after this cutoff stay in live inventory but are excluded from this audit's variance.</p>
           <form onSubmit={createAudit}>
             <Field label="Title *">
-              <input value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="October 2026 full audit" />
+              <input value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="Monthly stock audit — December 2026" />
             </Field>
             <Field label="Notes">
               <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
             </Field>
-            <Field label="Add medicines" hint="Search and select each medicine to include in the audit scope.">
-              <input value={medSearch} onChange={(e) => setMedSearch(e.target.value)} placeholder="Search medicines…" />
-            </Field>
-            {medResults.length > 0 && (
+            <label className="flex mb" style={{ gap: 8, alignItems: 'center' }}>
+              <input
+                type="checkbox"
+                checked={allActiveMedicines}
+                onChange={(e) => setAllActiveMedicines(e.target.checked)}
+              />
+              <span>Include all active medicines (recommended for monthly audit)</span>
+            </label>
+            {!allActiveMedicines && (
+              <>
+                <Field label="Add medicines" hint="Search and select each medicine to include in the audit scope.">
+                  <input value={medSearch} onChange={(e) => setMedSearch(e.target.value)} placeholder="Search medicines…" />
+                </Field>
+                {medResults.length > 0 && (
               <div className="table-wrap mb">
                 <table>
                   <tbody>
@@ -180,24 +194,26 @@ export default function Audits() {
                 </table>
               </div>
             )}
-            {selectedMeds.length > 0 && (
-              <div className="flex mb">
-                {selectedMeds.map((m) => (
-                  <span key={m.id} className="badge badge-info">
-                    {m.name}{' '}
-                    <button
-                      type="button"
-                      style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'inherit' }}
-                      onClick={() => setSelectedMeds(selectedMeds.filter((x) => x.id !== m.id))}
-                    >
-                      ✕
-                    </button>
-                  </span>
-                ))}
-              </div>
+                {selectedMeds.length > 0 && (
+                  <div className="flex mb">
+                    {selectedMeds.map((m) => (
+                      <span key={m.id} className="badge badge-info">
+                        {m.name}{' '}
+                        <button
+                          type="button"
+                          style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'inherit' }}
+                          onClick={() => setSelectedMeds(selectedMeds.filter((x) => x.id !== m.id))}
+                        >
+                          ✕
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
-            <button className="btn" disabled={busy || !title.trim()}>
-              {busy ? 'Creating…' : 'Create audit'}
+            <button className="btn" disabled={busy || (!allActiveMedicines && selectedMeds.length === 0) || !title.trim()}>
+              {busy ? 'Creating…' : 'Start monthly audit'}
             </button>
           </form>
         </div>
@@ -272,6 +288,9 @@ function AuditDetail({
   onLoadLinkable: () => void
   sessions: CountingSessionOut[]
 }) {
+  const countedItems = audit.items.filter((item) => item.physical_stock !== null && item.physical_stock !== undefined)
+  const shortageItems = audit.items.filter((item) => Number(item.variance ?? 0) < 0)
+  const surplusItems = audit.items.filter((item) => Number(item.variance ?? 0) > 0)
   return (
     <div className="card">
       <div className="flex" style={{ justifyContent: 'space-between' }}>
@@ -279,7 +298,7 @@ function AuditDetail({
           <span className="mono muted">{audit.code}</span> <StatusBadge value={audit.status} />
           <h2 style={{ marginTop: 6 }}>{audit.title}</h2>
           <div className="muted">
-            Audit date: {audit.audit_date} · Initiated by {audit.initiator_username ?? '—'} ·{' '}
+            Audit date: {audit.audit_date} · Snapshot cutoff: {fmtDate(audit.created_at)} · Initiated by {audit.initiator_username ?? '—'} ·{' '}
             {audit.items.length} medicine(s)
           </div>
         </div>
@@ -290,15 +309,24 @@ function AuditDetail({
         )}
       </div>
 
-      <h2 className="mt">Audit-period sales summary</h2>
-      <p className="muted">Sales from after the previous completed audit through this audit date. Present Cash is before expenses.</p>
+      <h2 className="mt">Monthly audit overview</h2>
+      <div className="grid grid-3">
+        <div className="card"><div className="muted">Medicines in audit</div><strong>{audit.items.length}</strong></div>
+        <div className="card"><div className="muted">Physically counted</div><strong>{countedItems.length} / {audit.items.length}</strong></div>
+        <div className="card"><div className="muted">Shortage medicines</div><strong>{shortageItems.length}</strong></div>
+        <div className="card"><div className="muted">Surplus medicines</div><strong>{surplusItems.length}</strong></div>
+        <div className="card"><div className="muted">Not yet counted</div><strong>{audit.items.length - countedItems.length}</strong></div>
+      </div>
+      <h2 className="mt">Audit-period financial summary</h2>
+      <p className="muted">Sales recorded from after the previous completed audit through this audit date. Mobile-money sales are kept separate from cash sales.</p>
       <div className="grid grid-3">
         <div className="card"><div className="muted">Cash sales</div><strong>{fmt(audit.cash_sales)}</strong></div>
         <div className="card"><div className="muted">Lipa Namba sales</div><strong>{fmt(audit.lipa_namba_sales)}</strong></div>
-        <div className="card"><div className="muted">Present Cash (total sales)</div><strong>{fmt(audit.present_cash)}</strong></div>
+        <div className="card"><div className="muted">Total sales</div><strong>{fmt(Number(audit.cash_sales) + Number(audit.lipa_namba_sales))}</strong></div>
       </div>
-      <p className="muted">Expenses in this period: {fmt(audit.period_expenses)}. Expenses are not deducted from Present Cash.</p>
+      <p className="muted">Recorded operating expenses: {fmt(audit.period_expenses)}. Total sales are not the same as cash physically available; opening cash, withdrawals and payment-method-specific expenses must be reconciled separately.</p>
       <h2 className="mt">Variance report</h2>
+      <p className="muted">Negative variance means shortage; positive variance means surplus. The unaccounted difference is not automatically treated as a confirmed sale or financial loss.</p>
       <div className="table-wrap">
         <table>
           <thead>
@@ -307,8 +335,8 @@ function AuditDetail({
               <th>Old</th>
               <th>New</th>
               <th>Total</th>
-              <th>Current</th>
-              <th>Sold</th>
+              <th>Physical at cutoff</th>
+              <th>Unaccounted difference</th>
               <th>Expected</th>
               <th>Variance</th>
               <th>Class</th>

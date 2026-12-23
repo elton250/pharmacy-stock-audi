@@ -100,9 +100,12 @@ def test_package_parent_must_belong_to_same_medicine(db, admin_api):
     assert resp.json()["code"] == "invalid_parent"
 
 
-def test_package_management_permissions(admin_api, pharmacist_api):
-    # pharmacist lacks package:manage
+def test_pharmacist_can_manage_package_configurations(pharmacist_api):
+    # Pharmacists configure package conversion while registering medicines.
+    medicine = pharmacist_api.post("/api/medicines", json=FIXTURE_MEDICINE)
+    assert medicine.status_code == 201, medicine.text
     resp = pharmacist_api.post(
-        "/api/medicines/1/packages", json={"name": "Bundle", "units_per_parent": 5}
+        f"/api/medicines/{medicine.json()['id']}/packages",
+        json={"name": "Bundle", "units_per_parent": 5},
     )
-    assert resp.status_code == 403
+    assert resp.status_code == 201, resp.text

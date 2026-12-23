@@ -14,7 +14,7 @@ from app.database import get_db, utcnow
 from app.deps import require_any_permission, require_permission
 from app.errors import ApiError
 from app.models.audits import StockAudit, StockAuditItem, StockAuditStatus, VarianceClassification
-from app.models.counting import CountingSession, SessionStatus
+from app.models.counting import CountEvent, CountingSession, SessionStatus
 from app.models.inventory import SIGN, InventoryTransaction, TransactionType
 from app.models.medicines import Medicine
 from app.models.finance import MedicineSale, OperatingExpense, DailySalesSummary
@@ -108,8 +108,10 @@ def _audit_out(db: DbSession, row: StockAudit) -> StockAuditOut:
 
 
 def _refresh_item(db: DbSession, item: StockAuditItem) -> None:
-    item.expected_stock = expected_stock(db, item.medicine_id)
     current_audit = db.get(StockAudit, item.stock_audit_id)
+    # expected_stock is the immutable snapshot captured when this audit item
+    # was added. Do not refresh it from live inventory: later receipts/issues
+    # belong to the next audit, not this one.
     # Use the last approved physical count as the next audit's opening baseline.
     previous = db.execute(
         select(StockAuditItem, StockAudit)
@@ -146,6 +148,8 @@ def _refresh_item(db: DbSession, item: StockAuditItem) -> None:
     )
     if period_start is not None:
         received_query = received_query.where(InventoryTransaction.occurred_at > period_start)
+    if current_audit is not None and current_audit.created_at is not None:
+        received_query = received_query.where(InventoryTransaction.occurred_at <= current_audit.created_at)
     item.new_items = Decimal(str(db.execute(received_query).scalar_one()))
     item.total_items = item.old_items + item.new_items
     physical = physical_stock_from_completed_counts(db, item.medicine_id, stock_audit_id=item.stock_audit_id)
@@ -158,15 +162,40 @@ def _refresh_item(db: DbSession, item: StockAuditItem) -> None:
         item.classification = VarianceClassification.UNCOUNTED.value
         db.add(item)
         return
-    item.physical_stock = physical
-    item.sold_items = item.total_items - physical
-    item.variance = physical - item.expected_stock
-    item.classification = classify_variance(physical, item.expected_stock).value
-    # Keep the counter identity in step with the count that produced the
-    # physical stock: the operator of that count, never the reviewer.
     session_row = latest_completed_session(
         db, item.medicine_id, stock_audit_id=item.stock_audit_id
     )
+    # Trading can continue while an audit is being counted. Reconstruct the
+    # physical quantity at the audit cutoff by removing net movements recorded
+    # after the cutoff and up to the final CURRENT count event.
+    adjusted_physical = physical
+    if session_row is not None and current_audit is not None and current_audit.created_at is not None:
+        count_at = db.execute(
+            select(func.max(CountEvent.created_at)).where(
+                CountEvent.session_id == session_row.id,
+                CountEvent.count_mode == "CURRENT",
+            )
+        ).scalar_one_or_none()
+        if count_at is not None:
+            positive_types = [kind.name for kind, sign in SIGN.items() if sign == 1]
+            signed_movement = case(
+                (InventoryTransaction.transaction_type.in_(positive_types), InventoryTransaction.quantity),
+                else_=-InventoryTransaction.quantity,
+            )
+            net_after_cutoff = db.execute(
+                select(func.coalesce(func.sum(signed_movement), 0)).where(
+                    InventoryTransaction.medicine_id == item.medicine_id,
+                    InventoryTransaction.occurred_at > current_audit.created_at,
+                    InventoryTransaction.occurred_at <= count_at,
+                )
+            ).scalar_one()
+            adjusted_physical = physical - Decimal(str(net_after_cutoff))
+    item.physical_stock = adjusted_physical
+    item.sold_items = item.total_items - adjusted_physical
+    item.variance = adjusted_physical - item.expected_stock
+    item.classification = classify_variance(adjusted_physical, item.expected_stock).value
+    # Keep the counter identity in step with the count that produced the
+    # physical stock: the operator of that count, never the reviewer.
     if session_row is not None:
         operator_id = count_operator_for_session(db, session_row)
         if operator_id is not None:
@@ -215,7 +244,12 @@ def create_audit(
     )
     db.add(audit)
     db.flush()
-    for medicine_id in dict.fromkeys(payload.medicine_ids):
+    medicine_ids = (
+        db.execute(select(Medicine.id).where(Medicine.is_active.is_(True)).order_by(Medicine.id)).scalars().all()
+        if payload.all_active_medicines
+        else payload.medicine_ids
+    )
+    for medicine_id in dict.fromkeys(medicine_ids):
         medicine = db.get(Medicine, medicine_id)
         if medicine is None:
             raise ApiError(404, f"Medicine {medicine_id} not found", "not_found")
@@ -233,7 +267,7 @@ def create_audit(
         entity_type="stock_audit",
         entity_id=audit.id,
         actor=user,
-        after={"code": code, "title": audit.title, "medicine_ids": payload.medicine_ids},
+        after={"code": code, "title": audit.title, "medicine_ids": medicine_ids, "all_active_medicines": payload.all_active_medicines},
         request=request,
     )
     db.commit()
@@ -349,7 +383,7 @@ def complete_audit(
     audit_id: int,
     request: Request,
     db: DbSession = Depends(get_db),
-    user: User = Depends(require_permission("audit:manage")),
+    user: User = Depends(require_permission("audit:complete")),
 ):
     audit = db.get(StockAudit, audit_id)
     if audit is None:
