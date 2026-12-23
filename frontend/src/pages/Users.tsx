@@ -233,17 +233,18 @@ function RolePicker({
 }) {
   return (
     <div className="field">
-      <span className="field-label">Roles</span>
+      <span className="field-label">Role (choose one)</span>
       <div className="flex">
         {roles.filter((r) => r.name === 'administrator' || r.name === 'pharmacist').map((r) => {
           const on = selected.includes(r.name)
           return (
             <label key={r.id} className={`badge ${on ? 'badge-info' : 'badge-muted'}`} style={{ cursor: 'pointer', padding: '6px 12px' }}>
               <input
-                type="checkbox"
+                type="radio"
+                name="user-role"
                 checked={on}
                 style={{ width: 'auto', marginRight: 6 }}
-                onChange={() => onChange(on ? selected.filter((n) => n !== r.name) : [...selected, r.name])}
+                onChange={() => onChange([r.name])}
               />
               {r.name}
             </label>
