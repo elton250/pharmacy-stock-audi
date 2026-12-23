@@ -1,0 +1,31 @@
+databases:
+  - name: pharmacy-stock-audit-staging-db
+    databaseName: pharmacy_stock_staging
+    user: pharmacy_stock_staging
+    plan: free
+
+services:
+  - type: web
+    name: pharmacy-stock-audit-staging-api
+    runtime: python
+    plan: free
+    branch: staging
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt && alembic upgrade head
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: pharmacy-stock-audit-staging-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ENVIRONMENT
+        value: staging
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: CORS_ORIGINS
+        value: https://staging--pharmacy-stock-audit.netlify.app
+      - key: LOCAL_TIMEZONE
+        value: Africa/Dar_es_Salaam
